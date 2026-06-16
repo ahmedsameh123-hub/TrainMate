@@ -4,10 +4,13 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/app_text.dart';
 import '../../services/app_sync_signal.dart';
+import '../../models/workout_plan_model.dart';
 import '../../services/auth_service.dart';
 import '../../services/chatbot_service.dart';
+import '../../services/plan_service.dart';
 import '../../services/user_service.dart';
 import '../../services/workout_service.dart';
+import '../plans/plan_completion_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -20,9 +23,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final _user = UserService();
   final _auth = AuthService();
   final _workouts = WorkoutService();
+  final _plans = PlanService();
   final _chatbot = ChatbotService();
   MeData? _me;
   List<WorkoutRow> _history = const [];
+  List<WorkoutPlanModel> _completedPlans = const [];
   String? _coachFeedback;
   String? _error;
   bool _loading = true;
@@ -65,7 +70,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Future<void> _primeCachedCoachFeedback() async {
     final lang = Localizations.localeOf(context).languageCode;
-    final cached = await _chatbot.getCachedProgressFeedback(languageCode: lang);
+    final me = _me ?? await _user.getCachedMe();
+    final cached = await _chatbot.getCachedProgressFeedback(
+      userId: me?.id,
+      languageCode: lang,
+    );
     if (!mounted || cached == null || cached.trim().isEmpty) return;
     setState(() => _coachFeedback = cached.trim());
   }
@@ -94,16 +103,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
       loadError ??= e.toString();
     }
 
+    List<WorkoutPlanModel> completed = const [];
+    try {
+      completed = await _plans.listCompletedPlans();
+    } catch (_) {}
+
     if (!mounted) return;
     setState(() {
       if (me != null) _me = me;
       if (history != null) _history = history;
+      _completedPlans = completed;
       _error = loadError;
       _loading = false;
     });
 
     try {
-      final coach = await _chatbot.progressFeedback(languageCode: lang);
+      final coach = await _chatbot.progressFeedback(
+        userId: me?.id ?? _me?.id,
+        languageCode: lang,
+      );
       if (!mounted) return;
       setState(() => _coachFeedback = coach);
     } catch (_) {}
@@ -299,6 +317,33 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
             const SizedBox(height: 12),
             Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      t.tr('profile.completedPlans'),
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (_completedPlans.isEmpty)
+                      Text(
+                        t.tr('profile.noCompletedPlans'),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      )
+                    else
+                      ..._completedPlans.map((plan) => _completedPlanTile(plan, t, theme)),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Card(
               color: theme.colorScheme.secondaryContainer.withValues(alpha: 0.4),
               child: Padding(
                 padding: const EdgeInsets.all(14),
@@ -328,6 +373,56 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  String _formatCompletedDate(String? iso) {
+    if (iso == null || iso.isEmpty) return '—';
+    try {
+      final dt = DateTime.parse(iso);
+      return '${dt.day}/${dt.month}/${dt.year}';
+    } catch (_) {
+      return iso.length >= 10 ? iso.substring(0, 10) : iso;
+    }
+  }
+
+  Future<void> _openCompletedPlan(WorkoutPlanModel plan) async {
+    try {
+      final data = await _plans.getPlanCompletion(plan.id);
+      if (!mounted) return;
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => PlanCompletionScreen(
+            plan: plan,
+            initialData: data,
+            readOnly: true,
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+
+  Widget _completedPlanTile(WorkoutPlanModel plan, AppText t, ThemeData theme) {
+    final pct = plan.completionPercent?.toStringAsFixed(0) ?? '—';
+    final ai = plan.aiOverallScore?.toStringAsFixed(0);
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: CircleAvatar(
+        backgroundColor: theme.colorScheme.primaryContainer,
+        child: Icon(Icons.check_circle, color: theme.colorScheme.primary),
+      ),
+      title: Text(plan.name),
+      subtitle: Text(
+        '${t.tr('profile.completedOn', args: {'date': _formatCompletedDate(plan.completedAt)})}\n'
+        '${t.tr('planComplete.completionRate')}: $pct%'
+        '${ai != null ? ' · ${t.tr('planComplete.improvementRate')}: $ai/100' : ''}',
+      ),
+      trailing: const Icon(Icons.chevron_right_rounded),
+      onTap: () => _openCompletedPlan(plan),
     );
   }
 }

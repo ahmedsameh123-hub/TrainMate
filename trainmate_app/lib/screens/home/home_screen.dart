@@ -69,6 +69,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     try {
       final aiFeedback = await _chatbot.progressFeedback(
+        userId: me?.id ?? _me?.id,
         languageCode: AppText.of(context).languageCode,
       );
       if (mounted && aiFeedback.trim().isNotEmpty) {

@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../l10n/app_text.dart';
+import '../../core/plan_templates.dart';
 import '../../services/app_preferences_service.dart';
-import '../../services/category_service.dart';
 import '../../services/app_sync_signal.dart';
 import '../../services/exercise_catalog_service.dart';
 import '../../services/user_service.dart';
@@ -26,7 +26,6 @@ class _WorkoutHubScreenState extends State<WorkoutHubScreen> {
   @override
   void initState() {
     super.initState();
-    CategoryService.instance.ensureLoaded();
     _primeCachedData();
     AppSyncSignal.refreshTick.addListener(_onGlobalRefresh);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -94,8 +93,12 @@ class _WorkoutHubScreenState extends State<WorkoutHubScreen> {
     final theme = Theme.of(context);
     final totalReps = _recent.fold<int>(0, (sum, w) => sum + w.reps);
     final prefs = AppPreferencesService.instance;
-    final category = _me?.plan?.category ?? 'Strength';
-    final workoutCategory = CategoryService.instance.templateFor(category);
+    final active = _me?.activePlan;
+    final planLabel = active?.name ?? _me?.plan?.category ?? 'Strength';
+    final workoutCategory = PlanTemplates.prescriptionCategory(
+      active?.templateCategory,
+      planLabel,
+    );
     final rx = _buildPrescription(
       category: workoutCategory,
       bodyGoal: prefs.bodyGoal,
@@ -157,8 +160,8 @@ class _WorkoutHubScreenState extends State<WorkoutHubScreen> {
                   const SizedBox(height: 8),
                   Text(
                     t.isArabic
-                        ? 'الهدف: ${t.tr('goal.${prefs.bodyGoal}')}  |  الكاتيجوري: ${t.categoryLabel(category)}'
-                        : 'Goal: ${t.tr('goal.${prefs.bodyGoal}')}  |  Category: ${t.categoryLabel(category)}',
+                        ? 'الهدف: ${t.tr('goal.${prefs.bodyGoal}')}  |  ${t.tr('plans.planLabel')}: ${t.categoryLabel(planLabel)}'
+                        : 'Goal: ${t.tr('goal.${prefs.bodyGoal}')}  |  ${t.tr('plans.planLabel')}: ${t.categoryLabel(planLabel)}',
                   ),
                   const SizedBox(height: 8),
                   Wrap(

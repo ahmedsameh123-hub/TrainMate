@@ -19,11 +19,14 @@ class SessionHydrationService {
   final ChatbotService _chatbot;
 
   Future<void> hydrate({required String languageCode}) async {
+    MeData? me;
+    await _retry(
+      () async {
+        me = await _user.getMe().timeout(const Duration(seconds: 10));
+      },
+      attempts: 2,
+    );
     await Future.wait<void>([
-      _retry(
-        () => _user.getMe().timeout(const Duration(seconds: 10)),
-        attempts: 2,
-      ),
       _retry(
         () => _workouts.listWorkouts(limit: 40).timeout(
           const Duration(seconds: 10),
@@ -31,7 +34,10 @@ class SessionHydrationService {
         attempts: 2,
       ),
       _retry(
-        () => _chatbot.progressFeedback(languageCode: languageCode).timeout(
+        () => _chatbot.progressFeedback(
+          userId: me?.id,
+          languageCode: languageCode,
+        ).timeout(
           const Duration(seconds: 10),
         ),
         attempts: 2,

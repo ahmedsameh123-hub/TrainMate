@@ -13,7 +13,6 @@ import '../../services/api_service.dart';
 import '../../services/chatbot_service.dart';
 import '../../services/chatbot_sessions_store.dart';
 import '../../services/user_service.dart';
-import '../../services/custom_plan_service.dart';
 
 class ChatbotScreen extends StatefulWidget {
   const ChatbotScreen({super.key});
@@ -71,9 +70,15 @@ class _ChatbotScreenState extends State<ChatbotScreen>
       vsync: this,
       duration: const Duration(milliseconds: 900),
     );
-    _bootstrapSessions();
-    _loadMe();
+    _initChat();
     _initSpeech();
+  }
+
+  Future<void> _initChat() async {
+    final cached = await _user.getCachedMe();
+    await _sessions.bindUser(cached?.id);
+    await _bootstrapSessions();
+    await _loadMe();
   }
 
   Future<void> _bootstrapSessions() async {
@@ -252,14 +257,49 @@ class _ChatbotScreenState extends State<ChatbotScreen>
 
   Future<void> _loadMe() async {
     final cached = await _user.getCachedMe();
-    if (mounted && cached != null) {
-      setState(() => _me = cached);
+    if (cached != null) {
+      if (_sessions.boundUserId != cached.id) {
+        await _sessions.bindUser(cached.id);
+        await _reloadSessionsUi();
+      } else if (mounted) {
+        setState(() => _me = cached);
+      }
     }
     try {
       final me = await _user.getMe().timeout(const Duration(seconds: 8));
       if (!mounted) return;
+      if (_sessions.boundUserId != me.id) {
+        await _sessions.bindUser(me.id);
+        await _reloadSessionsUi();
+      }
       setState(() => _me = me);
     } catch (_) {}
+  }
+
+  Future<void> _reloadSessionsUi() async {
+    final snap = _sessions.cached;
+    final c = snap?.ensureActiveConversation();
+    if (c != null && snap != null) {
+      snap.activeConversationId = c.id;
+    }
+    if (!mounted) return;
+    setState(() {
+      _uiMessages.clear();
+      _apiHistory.clear();
+      if (c != null) {
+        for (final b in c.uiMessages) {
+          _uiMessages.add(
+            _ChatMessage(
+              text: b.text,
+              isUser: b.isUser,
+              imageBase64: b.imageBase64,
+            ),
+          );
+        }
+        _apiHistory.addAll(c.apiHistory);
+      }
+      _loadingSessions = false;
+    });
   }
 
   @override
@@ -530,15 +570,18 @@ class _ChatbotScreenState extends State<ChatbotScreen>
     final crossSummary = activeId.isEmpty
         ? null
         : _sessions.buildCrossChatSummary(activeId);
-    
+
+    final tLocale = AppText.of(context);
     String? enhancedSummary = crossSummary;
-    final activePlan = CustomPlanService.instance.activePlan;
+    final cachedMe = await UserService().getCachedMe();
+    if (!mounted) return;
+    final activePlan = cachedMe?.activePlan;
     if (activePlan != null) {
-      final planContext = "The user is currently following a custom training plan named '${activePlan.name}' for ${activePlan.durationWeeks} weeks. The plan consists of these specific exercises: ${activePlan.exercises.join(', ')}.";
+      final planContext =
+          "The user is currently following the training plan '${activePlan.name}' for ${activePlan.durationWeeks} weeks. Exercises: ${activePlan.exercises.join(', ')}.";
       enhancedSummary = enhancedSummary == null ? planContext : '$enhancedSummary\n\n$planContext';
     }
 
-    final tLocale = AppText.of(context);
     _ctrl.clear();
     setState(() {
       _voiceDraft = '';

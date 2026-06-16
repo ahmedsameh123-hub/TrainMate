@@ -26,6 +26,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   bool _loadingConfirm = false;
   bool _codeSent = false;
   String? _error;
+  String? _devResetCode;
 
   @override
   void dispose() {
@@ -48,14 +49,26 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       _error = null;
     });
     try {
-      await _auth.requestPasswordReset(email);
+      final resetCode = await _auth.requestPasswordReset(email);
       if (!mounted) return;
       setState(() {
         _codeSent = true;
-        _code.clear();
+        if (resetCode != null && resetCode.trim().isNotEmpty) {
+          _devResetCode = resetCode.trim();
+          _code.text = resetCode.trim();
+        } else {
+          _devResetCode = null;
+          _code.clear();
+        }
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(t.tr('auth.resetLinkSent'))),
+        SnackBar(
+          content: Text(
+            resetCode != null && resetCode.isNotEmpty
+                ? t.tr('auth.codeShownInApp')
+                : t.tr('auth.resetLinkSent'),
+          ),
+        ),
       );
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -184,13 +197,43 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             ],
             if (_codeSent) ...[
               const SizedBox(height: 8),
-              Text(
-                t.tr('auth.checkSpamFolder'),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  height: 1.35,
+              if (_devResetCode != null && _devResetCode!.isNotEmpty) ...[
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primaryContainer.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: theme.colorScheme.primary.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        t.tr('auth.codeShownInApp'),
+                        style: theme.textTheme.bodySmall?.copyWith(height: 1.35),
+                      ),
+                      const SizedBox(height: 8),
+                      SelectableText(
+                        _devResetCode!,
+                        style: theme.textTheme.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 4,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
+                const SizedBox(height: 12),
+              ] else
+                Text(
+                  t.tr('auth.checkSpamFolder'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    height: 1.35,
+                  ),
+                ),
               const SizedBox(height: 16),
               CustomTextField(
                 controller: _code,

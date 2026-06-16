@@ -8,7 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'chatbot_service.dart';
 
 const _storeVersion = 1;
-const _fileName = 'trainmate_chat_sessions_v1.json';
+const _filePrefix = 'trainmate_chat_sessions_v1';
 const _maxConversations = 60;
 /// Cap for text sent as cross-thread memory context (characters).
 const kCrossChatSummaryMaxChars = 12000;
@@ -141,17 +141,42 @@ String _newId() => 'c_${DateTime.now().microsecondsSinceEpoch}';
 
 class ChatbotSessionsStore {
   ChatbotSessionsStore._();
+
   static final ChatbotSessionsStore instance = ChatbotSessionsStore._();
 
   ChatSessionsSnapshot? _snapshot;
   bool _busy = false;
+  int? _boundUserId;
 
   ChatSessionsSnapshot? get cached => _snapshot;
+  int? get boundUserId => _boundUserId;
 
-  Future<File> _file() async {
-    final dir = await getApplicationDocumentsDirectory();
-    return File('${dir.path}/$_fileName');
+  String _fileNameForUser(int? userId) {
+    if (userId == null || userId <= 0) {
+      return '${_filePrefix}_guest.json';
+    }
+    return '${_filePrefix}_u$userId.json';
   }
+
+  Future<File> _fileForUser(int? userId) async {
+    final dir = await getApplicationDocumentsDirectory();
+    return File('${dir.path}/${_fileNameForUser(userId)}');
+  }
+
+  /// Switch chat storage to the signed-in user. Clears in-memory state and reloads.
+  Future<void> bindUser(int? userId) async {
+    if (_boundUserId == userId && _snapshot != null) return;
+    _boundUserId = userId;
+    _snapshot = null;
+    await load();
+  }
+
+  Future<void> resetForLogout() async {
+    _boundUserId = null;
+    _snapshot = null;
+  }
+
+  Future<File> _file() => _fileForUser(_boundUserId);
 
   Future<ChatSessionsSnapshot> load() async {
     if (_busy) {

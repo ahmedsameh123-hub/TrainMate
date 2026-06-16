@@ -1,13 +1,15 @@
-import 'package:flutter/material.dart';
 import 'dart:convert';
+
+import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../l10n/app_text.dart';
-import '../../services/api_service.dart';
-import '../../services/category_service.dart';
+import '../../models/workout_plan_model.dart';
+import '../../services/exercise_catalog_service.dart';
+import '../../services/plan_service.dart';
 import '../../services/user_service.dart';
-import '../../widgets/category_picker.dart';
 import '../progress/body_progress_screen.dart';
+import '../plans/plan_form_screen.dart';
 
 class PlanSettingsScreen extends StatefulWidget {
   const PlanSettingsScreen({super.key});
@@ -17,48 +19,30 @@ class PlanSettingsScreen extends StatefulWidget {
 }
 
 class _PlanSettingsScreenState extends State<PlanSettingsScreen> {
+  final _planService = PlanService();
   final _user = UserService();
   final _picker = ImagePicker();
-  String _category = CategoryService.builtInCategories.first;
-  int _duration = 8;
+  int? _savingPhotoPlanId;
+  List<WorkoutPlanModel> _plans = const [];
   bool _loading = true;
-  bool _saving = false;
   String? _error;
-  String? _beforePhoto;
-  String? _afterPhoto;
 
   @override
   void initState() {
     super.initState();
-    CategoryService.instance.ensureLoaded();
-    _primeCachedPlan();
     _load();
   }
 
-  void _applyPlan(MeData me) {
-    if (me.plan?.category != null && me.plan!.category!.trim().isNotEmpty) {
-      _category = me.plan!.category!;
-    }
-    if (me.plan?.durationWeeks != null) _duration = me.plan!.durationWeeks!;
-    _beforePhoto = me.plan?.beforePhotoBase64;
-    _afterPhoto = me.plan?.afterPhotoBase64;
-  }
-
-  Future<void> _primeCachedPlan() async {
-    final cached = await _user.getCachedMe();
-    if (!mounted || cached == null) return;
-    setState(() {
-      _applyPlan(cached);
-      _loading = false;
-    });
-  }
-
   Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
-      final me = await _user.getMe().timeout(const Duration(seconds: 8));
+      final plans = await _planService.listPlans();
       if (!mounted) return;
       setState(() {
-        _applyPlan(me);
+        _plans = plans;
         _loading = false;
       });
     } catch (e) {
@@ -70,114 +54,282 @@ class _PlanSettingsScreenState extends State<PlanSettingsScreen> {
     }
   }
 
-  Future<void> _save() async {
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
+  Future<void> _activate(WorkoutPlanModel plan) async {
     try {
-      await _user.updatePlan(
-        category: _category,
-        durationWeeks: _duration,
-        beforePhotoBase64: _beforePhoto,
-        afterPhotoBase64: _afterPhoto,
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(AppText.of(context).tr('settings.planUpdated'))));
-    } on ApiException catch (e) {
-      setState(() => _error = e.toString());
+      await _planService.activatePlan(plan.id);
+      await _user.getMe();
+      await _load();
     } catch (e) {
-      setState(() => _error = e.toString());
-    } finally {
-      if (mounted) setState(() => _saving = false);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
     }
   }
 
-  Future<void> _pickPhoto({required bool after}) async {
-    final file = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 75);
+  Future<void> _delete(WorkoutPlanModel plan) async {
+    final t = AppText.of(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(t.tr('plans.deleteTitle')),
+        content: Text(t.tr('plans.deleteConfirm', args: {'name': plan.name})),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(t.tr('common.cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(t.tr('common.delete'))),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await _planService.deletePlan(plan.id);
+      await _user.getMe();
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+
+  Future<void> _captureAfterAndAnalyze(WorkoutPlanModel plan) async {
+    final before = plan.beforePhotoBase64;
+    final file = await _picker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 75,
+    );
     if (file == null) return;
     final bytes = await file.readAsBytes();
-    if (!mounted) return;
-    setState(() {
-      if (after) {
-        _afterPhoto = base64Encode(bytes);
-      } else {
-        _beforePhoto = base64Encode(bytes);
-      }
-    });
+    final afterB64 = base64Encode(bytes);
+
+    setState(() => _savingPhotoPlanId = plan.id);
+    try {
+      await _planService.updatePlan(plan.id, afterPhotoBase64: afterB64);
+      await _user.getMe();
+      await _load();
+      if (!mounted) return;
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => BodyProgressScreen(
+            planId: plan.id,
+            category: plan.templateCategory ?? plan.name,
+            beforePhotoBase64: before,
+            afterPhotoBase64: afterB64,
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.toString())));
+    } finally {
+      if (mounted) setState(() => _savingPhotoPlanId = null);
+    }
+  }
+
+  Future<void> _openCreate() async {
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const PlanFormScreen()),
+    );
+    if (changed == true) await _load();
+  }
+
+  Future<void> _openEdit(WorkoutPlanModel plan) async {
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => PlanFormScreen(existing: plan)),
+    );
+    if (changed == true) await _load();
   }
 
   @override
   Widget build(BuildContext context) {
     final t = AppText.of(context);
     final theme = Theme.of(context);
-    if (_loading) {
-      return Scaffold(
-        appBar: AppBar(title: Text(t.tr('settings.planSettings'))),
-        body: Center(
-          child: CircularProgressIndicator(color: theme.colorScheme.primary),
-        ),
-      );
-    }
+
     return Scaffold(
       appBar: AppBar(title: Text(t.tr('settings.planSettings'))),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          CategoryPicker(
-            value: _category,
-            onChanged: (v) => setState(() => _category = v),
-          ),
-          const SizedBox(height: 12),
-          Text('${t.tr('settings.duration')}: $_duration'),
-          Slider(
-            value: _duration.toDouble(),
-            min: 4,
-            max: 12,
-            divisions: 8,
-            onChanged: (v) => setState(() => _duration = v.round()),
-          ),
-          OutlinedButton.icon(
-            onPressed: () => _pickPhoto(after: false),
-            icon: const Icon(Icons.photo_camera_back_outlined),
-            label: Text(_beforePhoto == null ? t.tr('settings.uploadBeforePhoto') : t.tr('settings.changeBeforePhoto')),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: () => _pickPhoto(after: true),
-            icon: const Icon(Icons.photo_camera_front_outlined),
-            label: Text(_afterPhoto == null ? t.tr('settings.uploadAfterPhoto') : t.tr('settings.changeAfterPhoto')),
-          ),
-          if (_beforePhoto != null && _afterPhoto != null) ...[
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => BodyProgressScreen(
-                      category: _category,
-                      beforePhotoBase64: _beforePhoto,
-                      afterPhotoBase64: _afterPhoto,
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _openCreate,
+        icon: const Icon(Icons.add),
+        label: Text(t.tr('plans.createPlan')),
+      ),
+      body: _loading
+          ? Center(child: CircularProgressIndicator(color: theme.colorScheme.primary))
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
+                children: [
+                  Text(t.tr('plans.listHint'), style: theme.textTheme.bodyMedium),
+                  const SizedBox(height: 12),
+                  if (_error != null)
+                    Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+                  if (_plans.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 32),
+                      child: Center(child: Text(t.tr('plans.empty'))),
                     ),
-                  ),
-                );
-              },
-              icon: const Icon(Icons.analytics_outlined),
-              label: Text(t.tr('progress.analyze')),
+                  ..._plans.map((plan) => _planCard(plan, t, theme)),
+                ],
+              ),
+            ),
+    );
+  }
+
+  Widget _photoStatus(WorkoutPlanModel plan, AppText t, ThemeData theme) {
+    final hasBefore = plan.beforePhotoBase64 != null;
+    final hasAfter = plan.afterPhotoBase64 != null;
+
+    final IconData icon;
+    final Color color;
+    final String text;
+    if (hasBefore && hasAfter) {
+      icon = Icons.check_circle_rounded;
+      color = Colors.green.shade600;
+      text = t.tr('progress.bothSaved');
+    } else if (hasBefore) {
+      icon = Icons.hourglass_bottom_rounded;
+      color = Colors.orange.shade700;
+      text = t.tr('progress.afterPending');
+    } else {
+      icon = Icons.photo_camera_outlined;
+      color = theme.colorScheme.outline;
+      text = t.tr('progress.beforeSaved');
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(icon, size: 16, color: color),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                text,
+                style: theme.textTheme.bodySmall?.copyWith(color: color),
+              ),
             ),
           ],
-          const SizedBox(height: 8),
-          FilledButton(
-            onPressed: _saving ? null : _save,
-            child: Text(_saving ? t.tr('common.saving') : t.tr('settings.savePlan')),
+        ),
+        if (hasBefore && !hasAfter) ...[
+          const SizedBox(height: 4),
+          Text(
+            t.tr('progress.afterHint'),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
           ),
-          if (_error != null) ...[
-            const SizedBox(height: 10),
-            Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
-          ],
         ],
+      ],
+    );
+  }
+
+  Widget _planCard(WorkoutPlanModel plan, AppText t, ThemeData theme) {
+    final exPreview = plan.exercises
+        .take(3)
+        .map(ExerciseCatalogService.instance.toDisplayName)
+        .join(' · ');
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(plan.name, style: theme.textTheme.titleMedium),
+                ),
+                if (plan.isActive)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      t.tr('plans.active'),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${plan.durationWeeks} ${t.tr('common.weeks')} · ${plan.exercises.length} ${t.tr('plans.exercises')}',
+              style: theme.textTheme.bodySmall,
+            ),
+            if (exPreview.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(exPreview, maxLines: 2, overflow: TextOverflow.ellipsis),
+            ],
+            const SizedBox(height: 8),
+            _photoStatus(plan, t, theme),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (!plan.isActive)
+                  FilledButton.tonal(
+                    onPressed: () => _activate(plan),
+                    child: Text(t.tr('plans.activate')),
+                  ),
+                OutlinedButton(
+                  onPressed: () => _openEdit(plan),
+                  child: Text(t.tr('plans.edit')),
+                ),
+                if (plan.beforePhotoBase64 != null &&
+                    plan.afterPhotoBase64 != null)
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => BodyProgressScreen(
+                            planId: plan.id,
+                            category: plan.templateCategory ?? plan.name,
+                            beforePhotoBase64: plan.beforePhotoBase64,
+                            afterPhotoBase64: plan.afterPhotoBase64,
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.analytics_outlined, size: 18),
+                    label: Text(t.tr('progress.analyze')),
+                  )
+                else if (plan.beforePhotoBase64 != null)
+                  FilledButton.icon(
+                    onPressed: _savingPhotoPlanId == plan.id
+                        ? null
+                        : () => _captureAfterAndAnalyze(plan),
+                    icon: _savingPhotoPlanId == plan.id
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.add_a_photo_outlined, size: 18),
+                    label: Text(
+                      _savingPhotoPlanId == plan.id
+                          ? t.tr('progress.savingPhoto')
+                          : t.tr('progress.addAfterPhoto'),
+                    ),
+                  ),
+                TextButton(
+                  onPressed: () => _delete(plan),
+                  child: Text(t.tr('common.delete')),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

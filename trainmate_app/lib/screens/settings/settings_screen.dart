@@ -6,7 +6,6 @@ import 'app_settings_screen.dart';
 import 'chatbot_settings_screen.dart';
 import 'notification_settings_screen.dart';
 import 'plan_settings_screen.dart';
-import 'custom_plans_list_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -36,12 +35,14 @@ class SettingsScreen extends StatelessWidget {
           Card(
             child: ListTile(
               leading: const Icon(Icons.fitness_center_rounded),
-              title: Text(t.isArabic ? 'خطتي وتقدمي' : 'My Plan & Body Progress'),
-              subtitle: Text(t.isArabic ? 'إدارة الخطط وصور التقدم' : 'Manage your custom training plans & body transformation'),
+              title: Text(t.tr('settings.planSettings')),
+              subtitle: Text(t.tr('settings.planSubtitle')),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => const CustomPlansListScreen()),
+                MaterialPageRoute(
+                  builder: (_) => const PlanSettingsScreen(),
+                ),
               ),
             ),
           ),
@@ -67,7 +68,9 @@ class SettingsScreen extends StatelessWidget {
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => const ChatbotSettingsScreen()),
+                MaterialPageRoute(
+                  builder: (_) => const ChatbotSettingsScreen(),
+                ),
               ),
             ),
           ),

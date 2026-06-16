@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../models/register_result.dart';
 import '../models/user_model.dart';
 import 'api_service.dart';
+import 'chatbot_sessions_store.dart';
 import 'token_storage.dart';
 import 'user_service.dart';
 import 'workout_service.dart';
@@ -17,6 +18,7 @@ class AuthService {
     await TokenStorage.clear();
     await UserService.clearCachedMe();
     await WorkoutService.clearCachedWorkouts();
+    await ChatbotSessionsStore.instance.resetForLogout();
   }
 
   Future<RegisterResult> register({
@@ -35,6 +37,10 @@ class AuthService {
     );
     if (r.statusCode == 201) {
       final m = jsonDecode(r.body) as Map<String, dynamic>;
+      final token = m['access_token'] as String?;
+      if (token != null && token.isNotEmpty) {
+        await TokenStorage.saveToken(token);
+      }
       return RegisterResult(
         user: UserModel(
           id: m['id'] as int,
@@ -42,6 +48,7 @@ class AuthService {
           name: m['name'] as String?,
         ),
         verificationCode: m['verification_code'] as String?,
+        accessToken: token,
       );
     }
     throw ApiException(r.statusCode, ApiService.parseErrorBody(r));

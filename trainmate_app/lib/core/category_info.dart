@@ -1,9 +1,6 @@
 import '../l10n/app_text.dart';
-import '../models/custom_category.dart';
-import '../services/category_service.dart';
 
-class CategoryInfo {
-  CategoryInfo({
+class CategoryInfo {  CategoryInfo({
     required this.focus,
     required this.description,
     required this.bullets,
@@ -14,37 +11,9 @@ class CategoryInfo {
   final List<String> bullets;
 }
 
-CategoryInfo _fromCustom(CustomCategory custom, AppText t) {
-  final isAr = t.isArabic;
-  final muscles = custom.targetMuscles.isEmpty
-      ? null
-      : custom.targetMuscles.join(isAr ? '، ' : ', ');
-  final bullets = <String>[
-    if (muscles != null)
-      isAr ? 'العضلات المستهدفة: $muscles' : 'Target muscles: $muscles',
-    isAr ? 'خطة مخصصة حسب اختيارك' : 'Personalized plan based on your goals',
-    isAr ? 'تتبع التقدم بصور قبل/بعد' : 'Track progress with before/after photos',
-  ];
-  return CategoryInfo(
-    focus: custom.focus.isNotEmpty
-        ? custom.focus
-        : (isAr ? 'التركيز: خطة مخصصة' : 'Focus: Custom plan'),
-    description: custom.description.isNotEmpty
-        ? custom.description
-        : (isAr
-            ? 'كاتيجوري أنشأتها بنفسك — التمارين والتحليل مبنيين على القالب المختار.'
-            : 'Your own category — workouts and AI analysis follow the base template you picked.'),
-    bullets: bullets,
-  );
-}
-
 CategoryInfo getCategoryInfo(String category, AppText t) {
-  final custom = CategoryService.instance.getCustom(category);
-  if (custom != null) return _fromCustom(custom, t);
-
   final isAr = t.isArabic;
-  switch (category) {
-    case 'Strength':
+  switch (category) {    case 'Strength':
       return CategoryInfo(
         focus: isAr ? 'التركيز: زيادة القوة' : 'Focus: Max strength',
         description: isAr

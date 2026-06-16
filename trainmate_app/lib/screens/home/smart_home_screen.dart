@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/app_text.dart';
 import '../../services/app_preferences_service.dart';
-import '../../services/category_service.dart';
+import '../../core/plan_templates.dart';
 import '../../services/app_sync_signal.dart';
 import '../../services/auth_service.dart';
 import '../../services/chatbot_service.dart';
@@ -38,7 +38,6 @@ class _SmartHomeScreenState extends State<SmartHomeScreen> {
   @override
   void initState() {
     super.initState();
-    CategoryService.instance.ensureLoaded();
     _primeCachedMe();
     _primeCachedWorkouts();
     AppSyncSignal.refreshTick.addListener(_onGlobalRefresh);
@@ -74,7 +73,11 @@ class _SmartHomeScreenState extends State<SmartHomeScreen> {
 
   Future<void> _primeCachedCoachFeedback() async {
     final lang = Localizations.localeOf(context).languageCode;
-    final cached = await _chatbot.getCachedProgressFeedback(languageCode: lang);
+    final me = _me ?? await _user.getCachedMe();
+    final cached = await _chatbot.getCachedProgressFeedback(
+      userId: me?.id,
+      languageCode: lang,
+    );
     if (!mounted || cached == null || cached.trim().isEmpty) return;
     setState(() => _coachFeedback = cached.trim());
   }
@@ -194,6 +197,7 @@ Estimated calories: $kcal
 
     try {
       final feedback = await _chatbot.progressFeedback(
+        userId: me?.id ?? _me?.id,
         languageCode: lang,
       );
       if (!mounted) return;
@@ -209,8 +213,10 @@ Estimated calories: $kcal
         ? _me!.name!.trim()
         : t.tr('home.athlete');
     final plan = _me?.plan;
+    final planLabel = _me?.activePlan?.name ?? plan?.category;
+    final planWeeks = _me?.activePlan?.durationWeeks ?? plan?.durationWeeks;
     final doneCount = _recent.length;
-    final weeklyTarget = math.max((plan?.durationWeeks ?? 8) ~/ 2, 4);
+    final weeklyTarget = math.max((planWeeks ?? plan?.durationWeeks ?? 8) ~/ 2, 4);
     final needed = (weeklyTarget - doneCount).clamp(0, weeklyTarget);
     final workflowDays = _buildWorkflowDays();
     final prefs = AppPreferencesService.instance;
@@ -226,6 +232,8 @@ Estimated calories: $kcal
             _SmartHeroHeader(
               name: name,
               plan: plan,
+              planLabel: planLabel,
+              planWeeks: planWeeks,
               doneCount: doneCount,
               needed: needed,
               theme: theme,
@@ -488,13 +496,20 @@ Estimated calories: $kcal
         ? const ['اليوم', 'غدا', 'بعده', 'اليوم 4', 'اليوم 5']
         : const ['Today', 'Tomorrow', 'Day 3', 'Day 4', 'Day 5'];
     final prefs = AppPreferencesService.instance;
-    final planCategory = _me?.plan?.category ?? 'Strength';
-    final workoutCategory = CategoryService.instance.templateFor(planCategory);
-    final pool = _goalDrivenPool(
-      category: workoutCategory,
-      bodyGoal: prefs.bodyGoal,
-      history: _recent,
+    final active = _me?.activePlan;
+    final planName = active?.name ?? _me?.plan?.category ?? 'Strength';
+    final workoutCategory = PlanTemplates.prescriptionCategory(
+      active?.templateCategory,
+      planName,
     );
+    final planExercises = active?.exercises ?? const <String>[];
+    final pool = planExercises.isNotEmpty
+        ? planExercises
+        : _goalDrivenPool(
+            category: workoutCategory,
+            bodyGoal: prefs.bodyGoal,
+            history: _recent,
+          );
     final trainingDays = prefs.trainingDaysPerWeek.clamp(2, 5);
     final prescription = _buildPrescription(
       category: workoutCategory,
@@ -533,70 +548,14 @@ Estimated calories: $kcal
     required String bodyGoal,
     required List<WorkoutRow> history,
   }) {
-    final byCategory = <String, List<String>>{
-      'Strength': const [
-        'barbell squat',
-        'deadlift',
-        'bench press',
-        'shoulder press',
-        'barbell row',
-      ],
-      'Muscle Gain': const [
-        'push-up',
-        'barbell biceps curl',
-        'shoulder press',
-        'squat',
-        'dumbbell row',
-      ],
-      'Weight Loss': const [
-        'squat',
-        'push-up',
-        'burpee',
-        'mountain climber',
-        'jumping jack',
-      ],
-      'Endurance': const [
-        'walking lunge',
-        'push-up',
-        'squat',
-        'plank',
-        'step-up',
-      ],
-      'Mobility': const [
-        'cat-cow stretch',
-        'hip opener',
-        'thoracic rotation',
-        'bodyweight squat',
-        'plank',
-      ],
-    };
+    final byCategory = PlanTemplates.exercisesByTemplate;
 
     final byGoal = <String, List<String>>{
-      'fat_loss': const ['burpee', 'mountain climber', 'jumping jack', 'squat'],
-      'muscle_building': const [
-        'bench press',
-        'barbell biceps curl',
-        'shoulder press',
-        'squat',
-      ],
-      'strength_performance': const [
-        'deadlift',
-        'barbell squat',
-        'bench press',
-        'barbell row',
-      ],
-      'body_recomposition': const [
-        'push-up',
-        'squat',
-        'shoulder press',
-        'walking lunge',
-      ],
-      'balanced_fitness': const [
-        'push-up',
-        'squat',
-        'shoulder press',
-        'plank',
-      ],
+      'fat_loss': PlanTemplates.exercisesFor('Weight Loss'),
+      'muscle_building': PlanTemplates.exercisesFor('Muscle Gain'),
+      'strength_performance': PlanTemplates.exercisesFor('Strength'),
+      'body_recomposition': PlanTemplates.exercisesFor('Muscle Gain'),
+      'balanced_fitness': PlanTemplates.supportedExercises,
     };
 
     final recent = history.map((e) => e.exerciseLabel.toLowerCase()).toSet();
@@ -675,6 +634,8 @@ class _SmartHeroHeader extends StatelessWidget {
   const _SmartHeroHeader({
     required this.name,
     required this.plan,
+    required this.planLabel,
+    required this.planWeeks,
     required this.doneCount,
     required this.needed,
     required this.theme,
@@ -684,6 +645,8 @@ class _SmartHeroHeader extends StatelessWidget {
 
   final String name;
   final UserPlanData? plan;
+  final String? planLabel;
+  final int? planWeeks;
   final int doneCount;
   final int needed;
   final ThemeData theme;
@@ -771,10 +734,10 @@ class _SmartHeroHeader extends StatelessWidget {
                 t.tr(
                   'home.planLine',
                   args: {
-                    'category': plan?.category == null
+                    'category': planLabel == null || planLabel!.trim().isEmpty
                         ? t.tr('home.notSet')
-                        : t.categoryLabel(plan!.category!),
-                    'weeks': '${plan?.durationWeeks ?? "-"}',
+                        : t.categoryLabel(planLabel!),
+                    'weeks': '${planWeeks ?? "-"}',
                   },
                 ),
                 style: theme.textTheme.bodySmall?.copyWith(

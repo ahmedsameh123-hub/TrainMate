@@ -99,6 +99,16 @@ class _OnboardingProfileScreenState extends State<OnboardingProfileScreen> {
   }
 
   Future<void> _saveAndContinue() async {
+    final t = AppText.of(context);
+    final newName = _name.text.trim();
+    if (newName.isEmpty) {
+      setState(() => _error = t.tr('onboarding.nameRequired'));
+      return;
+    }
+    if (_sex == null || _sex!.isEmpty) {
+      setState(() => _error = t.tr('onboarding.sexRequired'));
+      return;
+    }
     setState(() {
       _loading = true;
       _error = null;
@@ -108,12 +118,8 @@ class _OnboardingProfileScreenState extends State<OnboardingProfileScreen> {
       final effectiveAge = _birthDate == null ? age : _calculateAge(_birthDate!);
       final h = double.tryParse(_height.text.trim());
       final w = double.tryParse(_weight.text.trim());
-      final newName = _name.text.trim();
-      
-      if (newName.isNotEmpty) {
-        await _user.updateAccount(name: newName);
-      }
-      
+
+      await _user.updateAccount(name: newName);
       await _user.updateProfile(
         age: effectiveAge,
         sex: _sex,

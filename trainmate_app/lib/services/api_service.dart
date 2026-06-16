@@ -59,6 +59,7 @@ class ApiService {
     required Map<String, String> headers,
     required Future<http.Response> Function(Uri uri, Map<String, String> headers)
     perform,
+    Duration? requestTimeout,
   }) async {
     Object? lastError;
     final candidates = _candidateBases();
@@ -66,11 +67,12 @@ class ApiService {
     for (var i = 0; i < candidates.length; i++) {
       final base = candidates[i];
       try {
-        final timeout = (_resolvedBaseUrl != null && _resolvedBaseUrl == base) ||
-                (explicitConfigured && i == 0) ||
-                candidates.length == 1
-            ? _requestTimeout
-            : _fallbackProbeTimeout;
+        final timeout = requestTimeout ??
+            ((_resolvedBaseUrl != null && _resolvedBaseUrl == base) ||
+                    (explicitConfigured && i == 0) ||
+                    candidates.length == 1
+                ? _requestTimeout
+                : _fallbackProbeTimeout);
         final response = await perform(_uFromBase(base, path), headers).timeout(
           timeout,
         );
@@ -103,11 +105,13 @@ class ApiService {
     String path, {
     Object? body,
     bool auth = false,
+    Duration? requestTimeout,
   }) async {
     final headers = await _headers(auth: auth);
     return _requestWithFallback(
       path: path,
       headers: headers,
+      requestTimeout: requestTimeout,
       perform: (uri, h) =>
           http.post(uri, headers: h, body: body == null ? null : jsonEncode(body)),
     );
@@ -124,6 +128,15 @@ class ApiService {
       headers: headers,
       perform: (uri, h) =>
           http.patch(uri, headers: h, body: body == null ? null : jsonEncode(body)),
+    );
+  }
+
+  static Future<http.Response> delete(String path, {bool auth = true}) async {
+    final headers = await _headers(auth: auth);
+    return _requestWithFallback(
+      path: path,
+      headers: headers,
+      perform: (uri, h) => http.delete(uri, headers: h),
     );
   }
 

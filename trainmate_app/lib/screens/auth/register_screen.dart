@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/app_text.dart';
 import '../../services/api_service.dart';
+import '../../services/app_sync_signal.dart';
 import '../../services/auth_service.dart';
+import '../../services/session_hydration_service.dart';
+import '../../services/user_service.dart';
 import '../../widgets/auth_shell.dart';
 import '../../widgets/custom_button.dart';
 import '../../widgets/custom_textfield.dart';
@@ -19,6 +22,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   final _auth = AuthService();
+  final _user = UserService();
+  final _sessionHydration = SessionHydrationService();
   bool _loading = false;
   String? _error;
 
@@ -36,25 +41,37 @@ class _RegisterScreenState extends State<RegisterScreen> {
       _error = null;
     });
     try {
-      await _auth.register(
+      final result = await _auth.register(
         email: _email.text.trim(),
         password: _password.text,
         name: _name.text.trim().isEmpty ? null : _name.text.trim(),
       );
       if (!mounted) return;
-      final t = AppText.of(context);
-      final messenger = ScaffoldMessenger.of(context);
-      final primary = Theme.of(context).colorScheme.primary;
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(t.tr('auth.codeSent')),
-          backgroundColor: primary,
-        ),
-      );
+
+      final token = result.accessToken;
+      if (token != null && token.isNotEmpty) {
+        final lang = Localizations.localeOf(context).languageCode;
+        try {
+          await _sessionHydration.hydrate(languageCode: lang);
+        } catch (_) {}
+        final me = await _user.getMe();
+        AppSyncSignal.notifyRefresh();
+        if (!mounted) return;
+        Navigator.pushReplacementNamed(
+          context,
+          me.needsOnboarding ? '/onboarding' : '/home',
+        );
+        return;
+      }
+
       Navigator.pushReplacementNamed(
         context,
         '/verify-email',
-        arguments: _email.text.trim(),
+        arguments: {
+          'email': _email.text.trim(),
+          if (result.verificationCode != null && result.verificationCode!.isNotEmpty)
+            'code': result.verificationCode,
+        },
       );
     } on ApiException catch (e) {
       setState(() => _error = e.toString());

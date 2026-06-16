@@ -19,7 +19,10 @@ class BodyRegionResult {
     return BodyRegionResult(
       id: j['id'] as String? ?? '',
       label: j['label'] as String? ?? '',
-      changePercent: (j['changePercent'] as num?)?.toDouble() ?? 0,
+      changePercent:
+          (j['changePercent'] as num?)?.toDouble() ??
+          (j['change_percent'] as num?)?.toDouble() ??
+          0,
       score: (j['score'] as num?)?.toDouble() ?? 0,
       status: j['status'] as String? ?? 'unclear',
       detail: j['detail'] as String? ?? '',
@@ -37,6 +40,7 @@ class BodyProgressResult {
     required this.regions,
     required this.beforePoseDetected,
     required this.afterPoseDetected,
+    this.noMeasurableChange = false,
     this.narrative,
     this.language = 'en',
   });
@@ -45,6 +49,7 @@ class BodyProgressResult {
   final double overallScore;
   final double planAlignmentPercent;
   final bool planAligned;
+  final bool noMeasurableChange;
   final String summary;
   final String? narrative;
   final List<BodyRegionResult> regions;
@@ -63,14 +68,24 @@ class BodyProgressResult {
 
     return BodyProgressResult(
       category: j['category'] as String? ?? '',
-      overallScore: (j['overallScore'] as num?)?.toDouble() ?? 0,
-      planAlignmentPercent: (j['planAlignmentPercent'] as num?)?.toDouble() ?? 0,
-      planAligned: j['planAligned'] as bool? ?? false,
+      overallScore:
+          (j['overallScore'] as num?)?.toDouble() ??
+          (j['overall_score'] as num?)?.toDouble() ??
+          0,
+      planAlignmentPercent:
+          (j['planAlignmentPercent'] as num?)?.toDouble() ??
+          (j['plan_alignment_percent'] as num?)?.toDouble() ??
+          0,
+      planAligned: j['planAligned'] as bool? ?? j['plan_aligned'] as bool? ?? false,
+      noMeasurableChange:
+          j['noMeasurableChange'] as bool? ?? j['no_measurable_change'] as bool? ?? false,
       summary: j['summary'] as String? ?? '',
       narrative: j['narrative'] as String?,
       regions: regions,
-      beforePoseDetected: j['beforePoseDetected'] as bool? ?? true,
-      afterPoseDetected: j['afterPoseDetected'] as bool? ?? true,
+      beforePoseDetected:
+          j['beforePoseDetected'] as bool? ?? j['before_pose_detected'] as bool? ?? true,
+      afterPoseDetected:
+          j['afterPoseDetected'] as bool? ?? j['after_pose_detected'] as bool? ?? true,
       language: j['language'] as String? ?? 'en',
     );
   }

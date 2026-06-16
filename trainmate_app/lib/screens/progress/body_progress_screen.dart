@@ -4,18 +4,22 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/app_text.dart';
 import '../../models/body_progress_result.dart';
+import '../../services/app_preferences_service.dart';
 import '../../services/body_progress_service.dart';
+import '../../services/plan_service.dart';
 
 class BodyProgressScreen extends StatefulWidget {
   const BodyProgressScreen({
     super.key,
     required this.category,
+    this.planId,
     this.beforePhotoBase64,
     this.afterPhotoBase64,
     this.initialResult,
   });
 
   final String category;
+  final int? planId;
   final String? beforePhotoBase64;
   final String? afterPhotoBase64;
   final BodyProgressResult? initialResult;
@@ -26,6 +30,7 @@ class BodyProgressScreen extends StatefulWidget {
 
 class _BodyProgressScreenState extends State<BodyProgressScreen> {
   final _service = BodyProgressService();
+  final _planService = PlanService();
   BodyProgressResult? _result;
   bool _loading = false;
   String? _error;
@@ -47,11 +52,21 @@ class _BodyProgressScreenState extends State<BodyProgressScreen> {
       _error = null;
     });
     try {
-      final r = await _service.analyze(
-        beforePhotoBase64: widget.beforePhotoBase64,
-        afterPhotoBase64: widget.afterPhotoBase64,
-        category: widget.category,
-      );
+      BodyProgressResult r;
+      if (widget.planId != null) {
+        final lang = AppPreferencesService.instance.locale.languageCode;
+        final raw = await _planService.analyzePlanBody(
+          widget.planId!,
+          languageCode: lang,
+        );
+        r = BodyProgressResult.fromJson(raw);
+      } else {
+        r = await _service.analyze(
+          beforePhotoBase64: widget.beforePhotoBase64,
+          afterPhotoBase64: widget.afterPhotoBase64,
+          category: widget.category,
+        );
+      }
       if (!mounted) return;
       setState(() => _result = r);
     } catch (e) {
@@ -148,10 +163,12 @@ class _BodyProgressScreenState extends State<BodyProgressScreen> {
           ),
           const SizedBox(height: 16),
           if (_loading)
-            const Center(child: Padding(
-              padding: EdgeInsets.all(24),
-              child: CircularProgressIndicator(),
-            ))
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: CircularProgressIndicator(),
+              ),
+            )
           else if (_error != null)
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -223,9 +240,13 @@ class _BodyProgressScreenState extends State<BodyProgressScreen> {
               ),
               const SizedBox(width: 10),
               _metricChip(
-                t.tr('progress.planAlignment'),
-                '${r.planAlignmentPercent.toStringAsFixed(0)}%',
-                alignedColor,
+                r.noMeasurableChange
+                    ? t.tr('progress.measurableChange')
+                    : t.tr('progress.planAlignment'),
+                r.noMeasurableChange
+                    ? '0%'
+                    : '${r.planAlignmentPercent.toStringAsFixed(0)}%',
+                r.noMeasurableChange ? Colors.orange.shade800 : alignedColor,
                 theme,
               ),
             ],
@@ -241,9 +262,11 @@ class _BodyProgressScreenState extends State<BodyProgressScreen> {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  r.planAligned
-                      ? t.tr('progress.planAlignedYes')
-                      : t.tr('progress.planAlignedNo'),
+                  r.noMeasurableChange
+                      ? t.tr('progress.noChangeDetected')
+                      : (r.planAligned
+                            ? t.tr('progress.planAlignedYes')
+                            : t.tr('progress.planAlignedNo')),
                   style: theme.textTheme.bodyMedium?.copyWith(color: alignedColor),
                 ),
               ),

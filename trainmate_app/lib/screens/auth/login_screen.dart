@@ -42,6 +42,20 @@ class _LoginScreenState extends State<LoginScreen> {
         (b.contains('VERIFY') && b.contains('EMAIL'));
   }
 
+  String _loginErrorMessage(ApiException e, AppText t) {
+    final body = e.body.toLowerCase();
+    if (_looksLikeUnverifiedEmail(e)) {
+      return t.tr('auth.loginEmailNotVerified');
+    }
+    if (body.contains('no account') || body.contains('register first')) {
+      return t.tr('auth.loginNoAccount');
+    }
+    if (body.contains('wrong password')) {
+      return t.tr('auth.loginWrongPassword');
+    }
+    return e.body.isNotEmpty ? e.body : 'Login failed (${e.statusCode})';
+  }
+
   Future<void> _login() async {
     final email = _email.text.trim();
     final password = _password.text;
@@ -80,8 +94,10 @@ class _LoginScreenState extends State<LoginScreen> {
       final target = me.needsOnboarding ? '/onboarding' : '/home';
       Navigator.pushReplacementNamed(context, target);
     } on ApiException catch (e) {
+      if (!mounted) return;
+      final t = AppText.of(context);
       setState(() {
-        _error = e.toString();
+        _error = _loginErrorMessage(e, t);
         _suggestVerifyEmail = _looksLikeUnverifiedEmail(e);
       });
     } catch (e) {

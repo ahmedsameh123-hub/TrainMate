@@ -43,3 +43,8 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+/android/.gradle/
+/android/build/
+
+# Temporary TensorFlow export (use export_for_flutter.py output instead)
+/assets/models/_tmp_saved_model/

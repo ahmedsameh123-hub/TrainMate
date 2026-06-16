@@ -15,12 +15,16 @@ class ChatTurn {
 }
 
 class ChatbotService {
-  static String _progressKey(String lang) => 'trainmate_progress_feedback_v1_$lang';
+  static String _progressKey(int? userId, String lang) =>
+      'trainmate_progress_feedback_v1_${userId ?? 0}_$lang';
 
-  Future<String?> getCachedProgressFeedback({required String languageCode}) async {
+  Future<String?> getCachedProgressFeedback({
+    required int? userId,
+    required String languageCode,
+  }) async {
     final lang = languageCode.trim().isEmpty ? 'en' : languageCode.trim();
     final p = await SharedPreferences.getInstance();
-    final raw = p.getString(_progressKey(lang));
+    final raw = p.getString(_progressKey(userId, lang));
     if (raw == null) return null;
     final v = raw.trim();
     return v.isEmpty ? null : v;
@@ -57,7 +61,10 @@ class ChatbotService {
     throw ApiException(r.statusCode, ApiService.parseErrorBody(r));
   }
 
-  Future<String> progressFeedback({required String languageCode}) async {
+  Future<String> progressFeedback({
+    required int? userId,
+    required String languageCode,
+  }) async {
     final lang = languageCode.trim().isEmpty ? 'en' : languageCode.trim();
     final r = await ApiService.post(
       '/api/chat/progress-feedback?lang=$lang',
@@ -69,7 +76,7 @@ class ChatbotService {
       final reply = (m['reply'] as String? ?? '').trim();
       if (reply.isNotEmpty) {
         final p = await SharedPreferences.getInstance();
-        await p.setString(_progressKey(lang), reply);
+        await p.setString(_progressKey(userId, lang), reply);
       }
       return reply;
     }

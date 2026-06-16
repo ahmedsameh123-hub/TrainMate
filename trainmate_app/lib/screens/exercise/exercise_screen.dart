@@ -9,11 +9,11 @@ import 'package:google_mlkit_pose_detection/google_mlkit_pose_detection.dart';
 import '../../l10n/app_text.dart';
 import '../../ml/exercise_rep_counter.dart';
 import '../../ml/pose_feature_extractor.dart';
-import '../../services/app_preferences_service.dart';
 import '../../services/exercise_catalog_service.dart';
 import '../../services/exercise_classifier_service.dart';
 import '../../services/user_service.dart';
 import '../../services/workout_service.dart';
+import '../plans/plan_completion_screen.dart';
 import '../../utils/camera_input_image.dart';
 import '../../utils/workout_coach_hints.dart';
 
@@ -139,12 +139,7 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
   Future<void> _loadManualOptions() async {
     try {
       final options = await ExerciseCatalogService.instance.getExercises();
-      final aiOnly = AppPreferencesService.instance.aiExerciseOnlyMode;
-      final merged = <String>{...options};
-      if (!aiOnly) {
-        merged.addAll(const ['deadlift', 'bench press']);
-      }
-      final sorted = merged.toList()..sort();
+      final sorted = options.toList()..sort();
       if (!mounted) return;
       if (sorted.isNotEmpty) {
         setState(() {
@@ -455,6 +450,20 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
           ),
         );
       }
+
+      final me = await UserService().getMe();
+      if (!mounted) return;
+      final activePlan = me.activePlan;
+      if (activePlan != null && activePlan.isPlanFinished) {
+        await Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => PlanCompletionScreen(plan: activePlan),
+          ),
+        );
+        return;
+      }
+
       await _returnToSetupAfterSession();
     } catch (e) {
       if (mounted) {
@@ -465,16 +474,7 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
 
   void _resetReps() {
     setState(() {
-      _repState
-        ..pushUps = 0
-        ..squats = 0
-        ..bicepCurls = 0
-        ..shoulderPresses = 0
-        ..stagePush = null
-        ..stageSquat = null
-        ..stageRightCurl = null
-        ..stageLeftCurl = null
-        ..stagePress = null;
+      _repState.reset();
       _featureWindow.clear();
       _predictedLabel = '—';
     });
@@ -847,6 +847,53 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
                           height: 1.3,
                         ),
                       ),
+                      if (_repState.formFault != null) ...[
+                        const SizedBox(height: 6),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.error_outline_rounded,
+                              color: Colors.orangeAccent.shade200,
+                              size: 14,
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                formFaultMessage(
+                                  _repState.formFault,
+                                  arabic: t.isArabic,
+                                ),
+                                style: TextStyle(
+                                  color: Colors.orangeAccent.shade100,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  height: 1.3,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                      if (_repState.totalRepsTracked > 0) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          t.tr(
+                            'exercise.formQuality',
+                            args: {
+                              'value':
+                                  '${(_repState.goodFormRatio * 100).round()}',
+                            },
+                          ),
+                          style: TextStyle(
+                            color: _repState.goodFormRatio >= 0.7
+                                ? Colors.tealAccent.shade100
+                                : Colors.orangeAccent.shade100,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ],
                     if (!ExerciseClassifierService.instance.isReady) ...[
                       const SizedBox(height: 6),
@@ -882,14 +929,27 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Text(
-                        '$_displayReps',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 22,
-                          height: 1.1,
-                        ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_repState.formFault != null) ...[
+                            Icon(
+                              Icons.error_outline_rounded,
+                              color: Colors.orangeAccent.shade200,
+                              size: 18,
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Text(
+                            '$_displayReps',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 22,
+                              height: 1.1,
+                            ),
+                          ),
+                        ],
                       ),
                       Text(
                         _formatDuration(_sessionElapsedSec),

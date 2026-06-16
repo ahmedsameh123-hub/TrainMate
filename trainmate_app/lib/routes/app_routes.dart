@@ -22,12 +22,14 @@ class AppRoutes {
     '/verify-email': (context) {
       final args = ModalRoute.of(context)?.settings.arguments;
       String email = '';
+      String? code;
       if (args is String) {
         email = args;
       } else if (args is Map) {
         email = args['email'] as String? ?? '';
+        code = args['code'] as String?;
       }
-      return VerifyEmailScreen(initialEmail: email);
+      return VerifyEmailScreen(initialEmail: email, initialCode: code);
     },
     '/home': (context) => const MainShell(),
     '/onboarding': (context) => const OnboardingScreen(),

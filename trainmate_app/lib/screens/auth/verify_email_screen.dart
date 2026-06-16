@@ -10,9 +10,14 @@ import '../../widgets/custom_button.dart';
 import '../../widgets/custom_textfield.dart';
 
 class VerifyEmailScreen extends StatefulWidget {
-  const VerifyEmailScreen({super.key, this.initialEmail = ''});
+  const VerifyEmailScreen({
+    super.key,
+    this.initialEmail = '',
+    this.initialCode,
+  });
 
   final String initialEmail;
+  final String? initialCode;
 
   @override
   State<VerifyEmailScreen> createState() => _VerifyEmailScreenState();
@@ -26,11 +31,17 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
   bool _loading = false;
   bool _resending = false;
   String? _error;
+  String? _devCode;
 
   @override
   void initState() {
     super.initState();
     _email.text = widget.initialEmail;
+    final code = widget.initialCode?.trim();
+    if (code != null && code.isNotEmpty) {
+      _devCode = code;
+      _code.text = code;
+    }
   }
 
   @override
@@ -67,12 +78,25 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
       _error = null;
     });
     try {
-      await _auth.resendVerification(_email.text.trim());
+      final code = await _auth.resendVerification(_email.text.trim());
       if (!mounted) return;
       final t = AppText.of(context);
-      setState(() => _code.clear());
+      setState(() {
+        if (code != null && code.trim().isNotEmpty) {
+          _devCode = code.trim();
+          _code.text = code.trim();
+        } else {
+          _code.clear();
+        }
+      });
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(t.tr('auth.codeSent'))),
+        SnackBar(
+          content: Text(
+            code != null && code.isNotEmpty
+                ? t.tr('auth.codeShownInApp')
+                : t.tr('auth.codeSent'),
+          ),
+        ),
       );
     } on ApiException catch (e) {
       setState(() => _error = e.toString());
@@ -121,6 +145,36 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
               textInputAction: TextInputAction.next,
             ),
             const SizedBox(height: 16),
+            if (_devCode != null && _devCode!.isNotEmpty) ...[
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.primaryContainer.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: theme.colorScheme.primary.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      t.tr('auth.codeShownInApp'),
+                      style: theme.textTheme.bodySmall?.copyWith(height: 1.35),
+                    ),
+                    const SizedBox(height: 8),
+                    SelectableText(
+                      _devCode!,
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
             CustomTextField(
               controller: _code,
               hint: '000000',
