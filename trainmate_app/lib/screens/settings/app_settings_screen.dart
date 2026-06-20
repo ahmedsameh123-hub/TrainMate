@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
-import '../../core/constants.dart';
 import '../../l10n/app_text.dart';
 import '../../services/app_preferences_service.dart';
 import '../../services/app_status_service.dart';
+import '../../services/backend_url_service.dart';
 
 class AppSettingsScreen extends StatefulWidget {
   const AppSettingsScreen({super.key});
@@ -16,11 +16,33 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
   BackendHealth? _health;
   bool? _mlOnServer;
   bool _loadingDiag = true;
+  late final TextEditingController _serverUrlCtrl;
+  String? _serverMsg;
+  bool _serverMsgOk = false;
+  bool _busyServer = false;
 
   @override
   void initState() {
     super.initState();
+    _serverUrlCtrl = TextEditingController(
+      text: BackendUrlService.instance.displayUrl,
+    );
+    BackendUrlService.instance.addListener(_onBackendUrlChanged);
     _refreshDiagnostics();
+  }
+
+  @override
+  void dispose() {
+    BackendUrlService.instance.removeListener(_onBackendUrlChanged);
+    _serverUrlCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onBackendUrlChanged() {
+    if (!mounted) return;
+    setState(() {
+      _serverUrlCtrl.text = BackendUrlService.instance.displayUrl;
+    });
   }
 
   Future<void> _refreshDiagnostics() async {
@@ -35,6 +57,58 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
     });
   }
 
+  Future<void> _autoFindServer(AppText t) async {
+    setState(() {
+      _busyServer = true;
+      _serverMsg = t.tr('settings.discoveringServer');
+      _serverMsgOk = false;
+    });
+    BackendUrlService.instance.invalidateResolved();
+    final found = await BackendUrlService.instance.discover();
+    if (!mounted) return;
+    setState(() {
+      _busyServer = false;
+      if (found != null) {
+        _serverUrlCtrl.text = found;
+        _serverMsg = t.tr('settings.serverSaved');
+        _serverMsgOk = true;
+      } else {
+        _serverMsg = t.tr('settings.serverTestFail');
+        _serverMsgOk = false;
+      }
+    });
+    await _refreshDiagnostics();
+  }
+
+  Future<void> _testServer(AppText t) async {
+    setState(() {
+      _busyServer = true;
+      _serverMsg = null;
+    });
+    final ok = await BackendUrlService.instance.testUrl(_serverUrlCtrl.text);
+    if (!mounted) return;
+    setState(() {
+      _busyServer = false;
+      _serverMsgOk = ok;
+      _serverMsg = ok ? t.tr('settings.serverTestOk') : t.tr('settings.serverTestFail');
+    });
+  }
+
+  Future<void> _saveServerUrl(AppText t) async {
+    setState(() {
+      _busyServer = true;
+      _serverMsg = null;
+    });
+    final ok = await BackendUrlService.instance.saveManualUrl(_serverUrlCtrl.text);
+    if (!mounted) return;
+    setState(() {
+      _busyServer = false;
+      _serverMsgOk = ok;
+      _serverMsg = ok ? t.tr('settings.serverSaved') : t.tr('settings.serverTestFail');
+    });
+    if (ok) await _refreshDiagnostics();
+  }
+
   @override
   Widget build(BuildContext context) {
     final prefs = AppPreferencesService.instance;
@@ -42,13 +116,14 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
       animation: prefs,
       builder: (context, child) {
         final t = AppText.of(context);
-        final baseUrl = AppConstants.compileTimeApiBaseUrl;
+        final baseUrl = BackendUrlService.instance.displayUrl;
+        final discovering = BackendUrlService.instance.isDiscovering;
         return Scaffold(
           appBar: AppBar(
             title: Text(t.tr('settings.appSettings')),
             actions: [
               IconButton(
-                onPressed: _loadingDiag ? null : _refreshDiagnostics,
+                onPressed: _loadingDiag || _busyServer ? null : _refreshDiagnostics,
                 icon: _loadingDiag
                     ? const SizedBox(
                         width: 22,
@@ -67,7 +142,7 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text(
                         t.tr('settings.backendDiagnostics'),
@@ -76,6 +151,70 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
                             ),
                       ),
                       const SizedBox(height: 8),
+                      Text(
+                        t.tr('settings.serverUrlHelp'),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              height: 1.35,
+                            ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _serverUrlCtrl,
+                        decoration: InputDecoration(
+                          labelText: t.tr('settings.serverUrl'),
+                          hintText: t.tr('settings.serverUrlHint'),
+                          border: const OutlineInputBorder(),
+                        ),
+                        keyboardType: TextInputType.url,
+                        autocorrect: false,
+                        enabled: !_busyServer && !discovering,
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          FilledButton.tonalIcon(
+                            onPressed: _busyServer || discovering
+                                ? null
+                                : () => _autoFindServer(t),
+                            icon: discovering
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  )
+                                : const Icon(Icons.radar_rounded, size: 18),
+                            label: Text(t.tr('settings.autoFindServer')),
+                          ),
+                          OutlinedButton(
+                            onPressed: _busyServer || discovering
+                                ? null
+                                : () => _testServer(t),
+                            child: Text(t.tr('settings.testServer')),
+                          ),
+                          FilledButton(
+                            onPressed: _busyServer || discovering
+                                ? null
+                                : () => _saveServerUrl(t),
+                            child: Text(t.tr('settings.saveServerUrl')),
+                          ),
+                        ],
+                      ),
+                      if (_serverMsg != null) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          _serverMsg!,
+                          style: TextStyle(
+                            color: _serverMsgOk
+                                ? Theme.of(context).colorScheme.tertiary
+                                : Theme.of(context).colorScheme.error,
+                            fontSize: 13,
+                            height: 1.35,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
                       SelectableText(
                         '${t.tr('settings.apiBaseUrl')}\n$baseUrl',
                         style: Theme.of(context).textTheme.bodySmall,

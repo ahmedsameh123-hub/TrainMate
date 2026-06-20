@@ -4,6 +4,7 @@ import '../../l10n/app_text.dart';
 import '../../services/api_service.dart';
 import '../../services/app_sync_signal.dart';
 import '../../services/auth_service.dart';
+import '../../services/backend_url_service.dart';
 import '../../services/session_hydration_service.dart';
 import '../../services/user_service.dart';
 import '../../widgets/auth_shell.dart';
@@ -28,7 +29,18 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _suggestVerifyEmail = false;
 
   @override
+  void initState() {
+    super.initState();
+    BackendUrlService.instance.addListener(_onBackendChanged);
+  }
+
+  void _onBackendChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
   void dispose() {
+    BackendUrlService.instance.removeListener(_onBackendChanged);
     _email.dispose();
     _password.dispose();
     super.dispose();
@@ -125,6 +137,38 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ),
             const SizedBox(height: 24),
+            if (!BackendUrlService.instance.hasWorkingUrl &&
+                !BackendUrlService.instance.isDiscovering)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Material(
+                  color: theme.colorScheme.errorContainer.withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          t.tr('auth.serverOffline'),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.error,
+                            height: 1.35,
+                          ),
+                        ),
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: TextButton(
+                            onPressed: () =>
+                                Navigator.pushNamed(context, '/settings/app'),
+                            child: Text(t.tr('auth.openAppSettings')),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             CustomTextField(
               controller: _email,
               hint: 'you@example.com',

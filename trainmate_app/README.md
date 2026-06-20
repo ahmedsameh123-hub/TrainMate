@@ -1,17 +1,36 @@
-# trainmate_app
+# TrainMate Mobile App (Flutter)
 
-A new Flutter project.
+Flutter client for the **TrainMate** graduation project — live exercise tracking, workout plans, AI chatbot UI, body progress, and bilingual (EN/AR) interface.
 
-## Getting Started
+> **Full setup from zero:** see **[../REPRODUCIBILITY.md](../REPRODUCIBILITY.md)** (emulator + physical device).
 
-This project is a starting point for a Flutter application.
+## Quick run
 
-A few resources to get you started if this is your first Flutter project:
+1. Start backend (from repo root):
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+```powershell
+cd trainmate_backend
+.\start.ps1
+```
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+2. Run app:
+
+```powershell
+cd trainmate_app
+flutter pub get
+# Android emulator:
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000
+# Physical phone (same Wi‑Fi — replace with your PC IP):
+flutter run --dart-define=API_BASE_URL=http://192.168.1.105:8000
+```
+
+See root README for USB `adb reverse`, release APK build, and TFLite model export.
+
+## Key folders
+
+| Path | Purpose |
+|------|---------|
+| `lib/screens/` | UI screens |
+| `lib/services/` | API, auth, chatbot, workouts, plans |
+| `lib/ml/` | Pose features, rep counter, form feedback |
+| `assets/models/` | TFLite classifier (after `ai/export_for_flutter.py`) |

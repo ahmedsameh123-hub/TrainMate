@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-import '../core/constants.dart';
+import 'backend_url_service.dart';
 import 'token_storage.dart';
 
 class ApiException implements Exception {
@@ -19,8 +19,7 @@ class ApiService {
   ApiService._();
 
   static const Duration _requestTimeout = Duration(seconds: 12);
-  static const Duration _fallbackProbeTimeout = Duration(seconds: 8);
-  static String? _resolvedBaseUrl;
+  static const Duration _fallbackProbeTimeout = Duration(seconds: 3);
 
   static String _normalizeBase(String base) {
     return base.replaceAll(RegExp(r'/$'), '');
@@ -43,15 +42,7 @@ class ApiService {
   }
 
   static List<String> _candidateBases() {
-    final configured = AppConstants.apiBaseUrlCandidates;
-    final resolved = _resolvedBaseUrl;
-    if (resolved == null || resolved.trim().isEmpty) return configured;
-    return [resolved, ...configured.where((c) => c != resolved)];
-  }
-
-  static bool _hasExplicitBaseConfigured() {
-    return AppConstants.devApiBaseUrlOverride.trim().isNotEmpty ||
-        const String.fromEnvironment('API_BASE_URL').trim().isNotEmpty;
+    return BackendUrlService.instance.orderedCandidates();
   }
 
   static Future<http.Response> _requestWithFallback({
@@ -63,30 +54,55 @@ class ApiService {
   }) async {
     Object? lastError;
     final candidates = _candidateBases();
-    final explicitConfigured = _hasExplicitBaseConfigured();
+
+    if (candidates.isEmpty) {
+      throw ApiException(
+        0,
+        'No backend URL configured. Open Settings → App settings → set server address, '
+        'or connect phone and PC to the same Wi‑Fi and restart the app.',
+      );
+    }
+
     for (var i = 0; i < candidates.length; i++) {
       final base = candidates[i];
       try {
         final timeout = requestTimeout ??
-            ((_resolvedBaseUrl != null && _resolvedBaseUrl == base) ||
-                    (explicitConfigured && i == 0) ||
-                    candidates.length == 1
-                ? _requestTimeout
-                : _fallbackProbeTimeout);
+            (i == 0 ? _requestTimeout : _fallbackProbeTimeout);
         final response = await perform(_uFromBase(base, path), headers).timeout(
           timeout,
         );
-        _resolvedBaseUrl = base;
+        await BackendUrlService.instance.rememberWorking(base);
         return response;
       } catch (e) {
         lastError = e;
       }
     }
+
+    // Last resort: full network scan (splash may have missed a new IP).
+    if (!BackendUrlService.instance.isDiscovering) {
+      final found = await BackendUrlService.instance.discover(
+        maxWait: const Duration(seconds: 10),
+      );
+      if (found != null) {
+        try {
+          final response = await perform(
+            _uFromBase(found, path),
+            headers,
+          ).timeout(requestTimeout ?? _requestTimeout);
+          await BackendUrlService.instance.rememberWorking(found);
+          return response;
+        } catch (e) {
+          lastError = e;
+        }
+      }
+    }
+
     if (lastError is TimeoutException) {
       throw ApiException(
         0,
-        'Connection timed out while reaching backend. '
-        'If you are on a real Android phone, run with --dart-define=API_BASE_URL=http://<YOUR_PC_LAN_IP>:8000',
+        'Cannot reach the server. Same Wi‑Fi as the laptop, backend running with '
+        'uvicorn app.main:app --host 0.0.0.0 --port 8000, then open Settings → '
+        'App settings → Server address → Auto-find or enter http://<PC_IP>:8000',
       );
     }
     throw lastError ?? Exception('Unable to reach backend');
@@ -153,7 +169,6 @@ class ApiService {
     return r.body.isEmpty ? 'Request failed (${r.statusCode})' : r.body;
   }
 
-  /// Raw `detail` when the API returns a JSON string (e.g. `EMAIL_NOT_VERIFIED`).
   static String? parseDetailString(http.Response r) {
     try {
       final j = jsonDecode(r.body) as Map<String, dynamic>?;

@@ -12,6 +12,7 @@ import '../screens/onboarding/onboarding_profile_screen.dart';
 import '../screens/notifications/notifications_history_screen.dart';
 import '../screens/settings/chatbot_settings_screen.dart';
 import '../screens/settings/settings_screen.dart';
+import '../screens/settings/app_settings_screen.dart';
 import '../screens/profile/profile_screen.dart';
 
 class AppRoutes {
@@ -39,6 +40,7 @@ class AppRoutes {
     '/exercise': (context) => const ExerciseScreen(),
     '/chatbot': (context) => const ChatbotScreen(),
     '/settings': (context) => const SettingsScreen(),
+    '/settings/app': (context) => const AppSettingsScreen(),
     '/settings/chatbot': (context) => const ChatbotSettingsScreen(),
     '/notifications/history': (context) => const NotificationsHistoryScreen(),
   };

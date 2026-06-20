@@ -46,6 +46,9 @@ class AppText {
     'auth.welcomeBack': 'Welcome back',
     'auth.signInSubtitle':
         'Sign in to track workouts, form, and your AI coach.',
+    'auth.serverOffline':
+        'Server not connected. Open Settings → App settings → Auto-find or enter server address.',
+    'auth.openAppSettings': 'Open server settings',
     'auth.signIn': 'Sign in',
     'auth.signingIn': 'Signing in…',
     'auth.forgotPassword': 'Forgot password?',
@@ -255,8 +258,19 @@ class AppText {
     'settings.backendDiagnostics': 'Backend & AI status',
     'settings.apiBaseUrl': 'API base URL',
     'settings.backendUnreachable':
-        'Cannot reach the server. Check that the backend is running, the PC IP in constants.dart matches your network, and Windows Firewall allows the port.',
+        'Cannot reach the server. Connect phone and PC to the same Wi‑Fi, start the backend (uvicorn --host 0.0.0.0 --port 8000), then tap Auto-find below or enter your PC IP manually.',
     'settings.backendOk': 'Server status: {status}',
+    'settings.serverUrl': 'Server address',
+    'settings.serverUrlHint': 'http://192.168.1.9:8000',
+    'settings.serverUrlHelp':
+        'Phone and laptop must use the same Wi‑Fi. USB cable alone does not connect to the server. The app auto-finds the server on launch; use Save after changing the address.',
+    'settings.autoFindServer': 'Auto-find server',
+    'settings.testServer': 'Test connection',
+    'settings.saveServerUrl': 'Save address',
+    'settings.serverSaved': 'Server connected and saved.',
+    'settings.serverTestOk': 'Connection OK.',
+    'settings.serverTestFail': 'Could not connect. Check Wi‑Fi and that the backend is running.',
+    'settings.discoveringServer': 'Searching for server on your network…',
     'settings.groqOn': 'Groq AI: configured — smart chat and rich session reports.',
     'settings.groqOff':
         'Groq AI: not set — chat uses built-in offline replies. Add GROQ_API_KEY to trainmate_backend/.env for full AI.',
@@ -404,6 +418,9 @@ class AppText {
     'common.months': 'شهر',
     'auth.welcomeBack': 'أهلا بعودتك',
     'auth.signInSubtitle': 'سجّل دخولك لتتبع التمارين والوضعية ومدربك الذكي.',
+    'auth.serverOffline':
+        'السيرفر غير متصل. افتح الإعدادات ← إعدادات التطبيق ← بحث تلقائي أو أدخل عنوان السيرفر.',
+    'auth.openAppSettings': 'فتح إعدادات السيرفر',
     'auth.signIn': 'تسجيل الدخول',
     'auth.signingIn': 'جاري تسجيل الدخول…',
     'auth.forgotPassword': 'نسيت كلمة المرور؟',
@@ -608,8 +625,19 @@ class AppText {
     'settings.backendDiagnostics': 'حالة السيرفر والذكاء الاصطناعي',
     'settings.apiBaseUrl': 'عنوان الـ API',
     'settings.backendUnreachable':
-        'لم يتم الوصول للسيرفر. تأكد أن الباك إند شغال، وأن IP الكمبيوتر في constants.dart صحيح، وأن جدار الحماية يسمح بالمنفذ.',
+        'لم يتم الوصول للسيرفر. وصّل الموبايل واللاب على نفس الواي‑فاي، شغّل الباك إند (uvicorn --host 0.0.0.0 --port 8000)، ثم اضغط «بحث تلقائي» أو أدخل IP اللاب يدوياً.',
     'settings.backendOk': 'حالة السيرفر: {status}',
+    'settings.serverUrl': 'عنوان السيرفر',
+    'settings.serverUrlHint': 'http://192.168.1.9:8000',
+    'settings.serverUrlHelp':
+        'الموبايل واللاب لازم على نفس الواي‑فاي. كابل USB لوحده مش بيوصّل بالسيرفر. التطبيق بيدور تلقائياً عند الفتح؛ احفظ العنوان بعد التعديل.',
+    'settings.autoFindServer': 'بحث تلقائي عن السيرفر',
+    'settings.testServer': 'اختبار الاتصال',
+    'settings.saveServerUrl': 'حفظ العنوان',
+    'settings.serverSaved': 'تم الاتصال بالسيرفر وحفظ العنوان.',
+    'settings.serverTestOk': 'الاتصال ناجح.',
+    'settings.serverTestFail': 'فشل الاتصال. تأكد من الواي‑فاي وتشغيل الباك إند.',
+    'settings.discoveringServer': 'جاري البحث عن السيرفر على الشبكة…',
     'settings.groqOn': 'Groq: مفعّل — شات ذكي وتقارير جلسات غنية.',
     'settings.groqOff':
         'Groq: غير مضبوط — الشات يستخدم ردود مدمجة بدون نموذج كبير. أضف GROQ_API_KEY في trainmate_backend/.env للذكاء الكامل.',

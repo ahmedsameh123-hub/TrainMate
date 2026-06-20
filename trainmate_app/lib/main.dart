@@ -3,12 +3,15 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'core/theme.dart';
 import 'routes/app_routes.dart';
 import 'services/app_preferences_service.dart';
+import 'services/backend_url_service.dart';
 import 'services/notification_service.dart';
 import 'screens/splash/splash_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppPreferencesService.instance.load();
+  await BackendUrlService.instance.load();
+  await BackendUrlService.instance.ensureResolved();
   await NotificationService.instance.init();
   if (AppPreferencesService.instance.notificationsEnabled) {
     try {
