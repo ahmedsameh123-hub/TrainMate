@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -10,6 +10,7 @@ from app.config import settings
 from app.database import get_db
 from app.email_delivery import send_password_reset_email, send_verification_email
 from app.models import User, UserProfile
+from app.rate_limit import enforce_rate_limit
 from app.schemas import (
     ForgotPasswordRequest,
     ResendVerificationRequest,
@@ -39,6 +40,9 @@ from app.verification import (
 router = APIRouter(prefix="/auth", tags=["auth"])
 _log = logging.getLogger("uvicorn.error")
 
+_AUTH_FAIL = "Invalid email or password"
+_VERIFY_FAIL = "Invalid code or email"
+
 
 def _user_out(u: User) -> UserOut:
     return UserOut(
@@ -51,8 +55,16 @@ def _user_out(u: User) -> UserOut:
     )
 
 
+def _dev_verification_response(code: str) -> dict:
+    out: dict = {"status": "sent", "delivery": "in_app"}
+    if settings.expose_verification_codes:
+        out["verification_code"] = code
+    return out
+
+
 @router.post("/register", response_model=UserRegisterOut, status_code=status.HTTP_201_CREATED)
-def register(body: UserRegister, db: Session = Depends(get_db)):
+def register(body: UserRegister, request: Request, db: Session = Depends(get_db)):
+    enforce_rate_limit(request, scope="register", max_attempts=8, window_seconds=900)
     em = body.email.lower().strip()
     exists = db.scalar(select(User).where(User.email == em))
     if exists:
@@ -101,47 +113,36 @@ def register(body: UserRegister, db: Session = Depends(get_db)):
             detail="Could not send verification email. Try again later.",
         ) from exc
 
-    # Email delivered → the user verifies with the code from their inbox.
-    # No code/token leaked to the app, so it won't appear on screen.
     if delivered:
         return UserRegisterOut(
             **{**_user_out(user).model_dump(), "verification_code": None, "access_token": None}
         )
 
-    # Delivery failed but dev exposure is on → fall back to in-app code and
-    # auto-verify so the demo isn't blocked by email setup.
-    user.email_verified = True
-    user.verification_code_hash = None
-    user.verification_expires_at = None
-    db.commit()
-    db.refresh(user)
-    access_token = create_access_token(subject=user.email, user_id=user.id)
-    _log.warning(
-        "Email NOT delivered for %s — showing code in app (dev). Code: %s", em, code
-    )
+    if not settings.expose_verification_codes:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not send verification email. Try again later.",
+        )
+
+    _log.warning("Email NOT delivered for %s — verification code available in app (dev mode).", em)
     return UserRegisterOut(
-        **{**_user_out(user).model_dump(), "verification_code": code, "access_token": access_token}
+        **{
+            **_user_out(user).model_dump(),
+            "verification_code": code,
+            "access_token": None,
+        }
     )
 
 
 @router.post("/login", response_model=Token)
-def login(body: UserLogin, db: Session = Depends(get_db)):
+def login(body: UserLogin, request: Request, db: Session = Depends(get_db)):
+    enforce_rate_limit(request, scope="login", max_attempts=12, window_seconds=900)
     em = body.email.lower().strip()
-    if "@" not in em or "." not in em.split("@")[-1]:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Please enter a valid email address",
-        )
     user = db.scalar(select(User).where(User.email == em))
-    if user is None:
+    if user is None or not verify_password(body.password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="No account for this email. Register first, then sign in.",
-        )
-    if not verify_password(body.password, user.hashed_password):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Wrong password. Try again or use Forgot password.",
+            detail=_AUTH_FAIL,
         )
     if not user.email_verified:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="EMAIL_NOT_VERIFIED")
@@ -151,14 +152,15 @@ def login(body: UserLogin, db: Session = Depends(get_db)):
 
 
 @router.post("/verify-email", response_model=VerifyEmailResponse)
-def verify_email(body: VerifyEmailRequest, db: Session = Depends(get_db)):
+def verify_email(body: VerifyEmailRequest, request: Request, db: Session = Depends(get_db)):
+    enforce_rate_limit(request, scope="verify-email", max_attempts=20, window_seconds=900)
     em = body.email.lower().strip()
     user = find_user_by_delivered_email(db, em)
     if user is None:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid code or email")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_VERIFY_FAIL)
 
     if user.verification_code_hash is None or user.verification_expires_at is None:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No active verification code")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_VERIFY_FAIL)
 
     exp = user.verification_expires_at
     if exp.tzinfo is None:
@@ -167,7 +169,7 @@ def verify_email(body: VerifyEmailRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Verification code expired")
 
     if not verify_email_code(body.code, user.verification_code_hash):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid code")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_VERIFY_FAIL)
 
     if user.pending_email == em:
         conflict = db.scalar(select(User).where(User.email == em, User.id != user.id))
@@ -178,7 +180,7 @@ def verify_email(body: VerifyEmailRequest, db: Session = Depends(get_db)):
     elif user.email == em and not user.email_verified:
         pass
     else:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid code or email")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_VERIFY_FAIL)
 
     user.email_verified = True
     user.verification_code_hash = None
@@ -192,23 +194,28 @@ def verify_email(body: VerifyEmailRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/resend-verification", status_code=status.HTTP_202_ACCEPTED)
-def resend_verification(body: ResendVerificationRequest, db: Session = Depends(get_db)):
+def resend_verification(body: ResendVerificationRequest, request: Request, db: Session = Depends(get_db)):
+    enforce_rate_limit(request, scope="resend-verification", max_attempts=10, window_seconds=900)
     em = body.email.lower().strip()
     user = find_user_by_delivered_email(db, em)
     if user is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No account found for this email")
+        return {"status": "sent", "delivery": "email"}
 
     if user.email == em and user.email_verified and not user.pending_email:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email already verified")
+        return {"status": "sent", "delivery": "email"}
 
     if user.pending_email == em:
         target = em
     elif user.email == em and not user.email_verified:
         target = em
     else:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Use the email that received the code")
+        return {"status": "sent", "delivery": "email"}
 
-    enforce_resend_cooldown(user)
+    try:
+        enforce_resend_cooldown(user)
+    except HTTPException:
+        return {"status": "sent", "delivery": "email"}
+
     code = issue_verification_code(user, db)
     db.commit()
     try:
@@ -219,19 +226,19 @@ def resend_verification(body: ResendVerificationRequest, db: Session = Depends(g
             detail="Could not send verification email. Try again later.",
         ) from exc
 
-    # Only reveal the code in the response when the email did NOT arrive.
     if delivered:
         return {"status": "sent", "delivery": "email"}
-    _log.warning("Resend email NOT delivered for %s — code in app (dev): %s", target, code)
-    return {"status": "sent", "delivery": "in_app", "verification_code": code}
+    _log.warning("Resend email NOT delivered for %s — dev in-app delivery.", target)
+    return _dev_verification_response(code)
 
 
 @router.post("/forgot-password", status_code=status.HTTP_202_ACCEPTED)
-def forgot_password(body: ForgotPasswordRequest, db: Session = Depends(get_db)):
+def forgot_password(body: ForgotPasswordRequest, request: Request, db: Session = Depends(get_db)):
     """
     Sends a 6-digit reset code to the email (if the account exists).
     Response is always generic so emails cannot be enumerated.
     """
+    enforce_rate_limit(request, scope="forgot-password", max_attempts=10, window_seconds=900)
     em = body.email.lower().strip()
     user = db.scalar(select(User).where(User.email == em))
     if user is None:
@@ -243,7 +250,7 @@ def forgot_password(body: ForgotPasswordRequest, db: Session = Depends(get_db)):
         db.commit()
     except HTTPException:
         db.rollback()
-        raise
+        return {"status": "accepted"}
     except Exception:
         db.rollback()
         raise HTTPException(
@@ -259,34 +266,34 @@ def forgot_password(body: ForgotPasswordRequest, db: Session = Depends(get_db)):
             detail="Could not send reset email. Configure SMTP or check server logs.",
         ) from exc
 
-    # Only reveal the code in the response when the email did NOT arrive.
     out: dict = {"status": "accepted"}
     if not delivered and settings.expose_verification_codes:
         out["password_reset_code"] = code
-        _log.warning("Password reset NOT delivered for %s — code in app (dev): %s", em, code)
+        _log.warning("Password reset NOT delivered for %s — dev in-app delivery.", em)
     return out
 
 
 @router.post("/reset-password", status_code=status.HTTP_200_OK)
-def reset_password(body: ResetPasswordRequest, db: Session = Depends(get_db)):
+def reset_password(body: ResetPasswordRequest, request: Request, db: Session = Depends(get_db)):
+    enforce_rate_limit(request, scope="reset-password", max_attempts=20, window_seconds=900)
     em = body.email.lower().strip()
     user = db.scalar(select(User).where(User.email == em))
     if user is None or not user.password_reset_code_hash:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid code or email",
+            detail=_VERIFY_FAIL,
         )
 
     exp = user.password_reset_expires_at
     if exp is None:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid code or email")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_VERIFY_FAIL)
     if exp.tzinfo is None:
         exp = exp.replace(tzinfo=timezone.utc)
     if datetime.now(timezone.utc) > exp:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Reset code expired")
 
     if not verify_email_code(body.code, user.password_reset_code_hash):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid code or email")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_VERIFY_FAIL)
 
     user.hashed_password = hash_password(body.new_password)
     user.password_reset_code_hash = None

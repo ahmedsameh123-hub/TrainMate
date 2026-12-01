@@ -133,17 +133,18 @@ def update_account(
             code_plain = issue_verification_code(user, db)
             send_to = new_email
 
-    db.commit()
-    db.refresh(user)
-
     if send_to and code_plain:
         try:
             send_verification_email(send_to, code_plain)
         except Exception:
+            db.rollback()
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Could not send verification email. Try again later.",
             )
+
+    db.commit()
+    db.refresh(user)
 
     return UserOut.model_validate(user)
 

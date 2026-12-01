@@ -234,7 +234,11 @@ class UserService {
       throw ApiException(r.statusCode, ApiService.parseErrorBody(r));
     }
     final j = jsonDecode(r.body) as Map<String, dynamic>;
-    final u = j['user'] as Map<String, dynamic>;
+    final userJson = j['user'];
+    if (userJson is! Map<String, dynamic>) {
+      throw ApiException(r.statusCode, 'Invalid profile response');
+    }
+    final u = userJson;
     final merged = Map<String, dynamic>.from(j);
     merged['id'] = u['id'];
     merged['email'] = u['email'];

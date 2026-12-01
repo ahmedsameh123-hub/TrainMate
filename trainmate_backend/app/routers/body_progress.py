@@ -46,8 +46,8 @@ def _load_analyzer():
 class BodyComparisonIn(BaseModel):
     model_config = {"populate_by_name": True}
 
-    before_photo_base64: str | None = Field(default=None, alias="beforePhotoBase64")
-    after_photo_base64: str | None = Field(default=None, alias="afterPhotoBase64")
+    before_photo_base64: str | None = Field(default=None, alias="beforePhotoBase64", max_length=8_000_000)
+    after_photo_base64: str | None = Field(default=None, alias="afterPhotoBase64", max_length=8_000_000)
     category: str | None = None
     template_category: str | None = Field(default=None, alias="templateCategory")
     language_code: str = Field(default="en", alias="languageCode")
@@ -219,16 +219,16 @@ def body_comparison(
         api_dict = result.to_api_dict(language)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
-    except ImportError as e:
+    except ImportError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Body analyzer dependencies missing: {e!s}. pip install mediapipe opencv-python-headless",
-        ) from e
-    except Exception as e:
+            detail="Body analyzer dependencies are not installed on the server.",
+        ) from None
+    except Exception:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Analysis failed: {e!s}",
-        ) from e
+            detail="Body progress analysis failed.",
+        ) from None
 
     narrative: str | None = None
     if body.use_vision_enhancement:

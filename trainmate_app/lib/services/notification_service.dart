@@ -69,10 +69,23 @@ class NotificationService {
   Future<void> init() async {
     if (_initialized) return;
     const android = AndroidInitializationSettings('@mipmap/ic_launcher');
-    const settings = InitializationSettings(android: android);
+    const darwin = DarwinInitializationSettings();
+    const settings = InitializationSettings(android: android, iOS: darwin);
     tzdata.initializeTimeZones();
+    _configureDeviceTimeZone();
     await _plugin.initialize(settings: settings);
     _initialized = true;
+  }
+
+  void _configureDeviceTimeZone() {
+    final offset = DateTime.now().timeZoneOffset;
+    for (final location in tz.timeZoneDatabase.locations.values) {
+      final now = tz.TZDateTime.now(location);
+      if (now.timeZoneOffset == offset) {
+        tz.setLocalLocation(location);
+        return;
+      }
+    }
   }
 
   Future<void> sendNow({

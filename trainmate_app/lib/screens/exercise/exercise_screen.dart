@@ -11,6 +11,7 @@ import '../../ml/exercise_rep_counter.dart';
 import '../../ml/pose_feature_extractor.dart';
 import '../../services/exercise_catalog_service.dart';
 import '../../services/exercise_classifier_service.dart';
+import '../../services/api_service.dart';
 import '../../services/user_service.dart';
 import '../../services/workout_service.dart';
 import '../plans/plan_completion_screen.dart';
@@ -35,6 +36,8 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
   bool _initializing = false;
   String? _cameraError;
   bool _busy = false;
+  bool _mlInFlight = false;
+  bool _saving = false;
   bool _useFrontCamera = false;
   bool _flipBusy = false;
   /// Compact stats chip (top-right); expand for full overlay text.
@@ -70,14 +73,23 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
   void initState() {
     super.initState();
     _loadClassifier();
+    _loadManualOptions();
+    _loadProfileWeight();
+  }
+
+  Future<void> _ensurePoseDetector() async {
+    if (_poseDetector != null) return;
     _poseDetector = PoseDetector(
       options: PoseDetectorOptions(
         mode: PoseDetectionMode.stream,
         model: PoseDetectionModel.accurate,
       ),
     );
-    _loadManualOptions();
-    _loadProfileWeight();
+  }
+
+  Future<void> _releasePoseDetector() async {
+    await _poseDetector?.close();
+    _poseDetector = null;
   }
 
   Future<void> _loadClassifier() async {
@@ -192,7 +204,15 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
     );
     await controller.initialize();
     await controller.startImageStream(_processCameraImage);
-    if (!mounted) return;
+    if (!mounted) {
+      try {
+        if (controller.value.isStreamingImages) {
+          await controller.stopImageStream();
+        }
+      } catch (_) {}
+      await controller.dispose();
+      return;
+    }
     setState(() {
       _cameraController = controller;
       _useFrontCamera = useFront;
@@ -215,11 +235,12 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
         return;
       }
       await _startPreviewForLens(_useFrontCamera, startSessionClock: startSessionClock);
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
+        final t = AppText.of(context);
         setState(() {
           _initializing = false;
-          _cameraError = e.toString();
+          _cameraError = t.tr('exercise.cameraFailed');
         });
       }
     }
@@ -250,6 +271,7 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
 
   Future<void> _beginLiveSession() async {
     if (!_optionsReady) return;
+    await _ensurePoseDetector();
     setState(() {
       _phase = _ExercisePhase.live;
       _initializing = true;
@@ -260,7 +282,7 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
     _featureWindow.clear();
     _frameTick = 0;
     _predictedLabel = '—';
-    _stopCameraSync();
+    await _stopCamera();
     _uiTicker?.cancel();
     _useFrontCamera = false;
     await _openCameraForLive(startSessionClock: true);
@@ -273,7 +295,8 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
   Future<void> _returnToSetupAfterSession() async {
     _uiTicker?.cancel();
     _sessionStart = null;
-    _stopCameraSync();
+    await _stopCamera();
+    await _releasePoseDetector();
     if (!mounted) return;
     setState(() {
       _phase = _ExercisePhase.setup;
@@ -319,11 +342,12 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
       _predictedLabel = '—';
       await _startPreviewForLens(!_useFrontCamera, startSessionClock: false);
       _startUiTicker();
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
+        final t = AppText.of(context);
         setState(() {
           _initializing = false;
-          _cameraError = e.toString();
+          _cameraError = t.tr('exercise.cameraFailed');
         });
       }
     } finally {
@@ -367,16 +391,13 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
 
       _featureWindow.add(feat);
       if (_featureWindow.length >= 30) {
-        if (_autoMode && ExerciseClassifierService.instance.isReady) {
-          final pred = await ExerciseClassifierService.instance.predictClass(
-            List<List<double>>.from(_featureWindow),
-          );
-          if (mounted && pred != null) {
-            _predictedLabel = pred;
-            setState(() {});
-          }
-        }
+        final windowCopy = List<List<double>>.from(_featureWindow);
         _featureWindow.clear();
+        if (_autoMode &&
+            ExerciseClassifierService.instance.isReady &&
+            !_mlInFlight) {
+          unawaited(_runMlPrediction(windowCopy));
+        }
       }
 
       final label = _effectiveLabel;
@@ -391,8 +412,22 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
     }
   }
 
+  Future<void> _runMlPrediction(List<List<double>> window) async {
+    _mlInFlight = true;
+    try {
+      final pred = await ExerciseClassifierService.instance.predictClass(window);
+      if (mounted && pred != null) {
+        setState(() => _predictedLabel = pred);
+      }
+    } catch (_) {
+      // keep last prediction
+    } finally {
+      _mlInFlight = false;
+    }
+  }
+
   Future<void> _saveWorkout() async {
-    if (_phase != _ExercisePhase.live) return;
+    if (_saving || _phase != _ExercisePhase.live) return;
     final label = _effectiveLabel;
     if (label == '—' || label.isEmpty) {
       final t = AppText.of(context);
@@ -412,6 +447,7 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
       _statusErr = null;
       _statusMsg = null;
     });
+    _saving = true;
     try {
       final saved = await WorkoutService().createWorkout(
         exerciseLabel: label,
@@ -467,8 +503,12 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
       await _returnToSetupAfterSession();
     } catch (e) {
       if (mounted) {
-        setState(() => _statusErr = e.toString());
+        final t = AppText.of(context);
+        final msg = e is ApiException ? e.body : t.tr('exercise.saveFailed');
+        setState(() => _statusErr = msg);
       }
+    } finally {
+      _saving = false;
     }
   }
 
@@ -480,24 +520,26 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
     });
   }
 
-  void _stopCameraSync() {
+  Future<void> _stopCamera() async {
     final c = _cameraController;
     _cameraController = null;
-    if (c != null) {
+    if (c == null) return;
+    try {
       if (c.value.isStreamingImages) {
-        c.stopImageStream().then((_) => c.dispose());
-      } else {
-        c.dispose();
+        await c.stopImageStream();
       }
-    }
+    } catch (_) {}
+    try {
+      await c.dispose();
+    } catch (_) {}
   }
 
   @override
   void dispose() {
     _uiTicker?.cancel();
     _weightCtrl.dispose();
-    _stopCameraSync();
-    _poseDetector?.close();
+    unawaited(_stopCamera());
+    unawaited(_releasePoseDetector());
     super.dispose();
   }
 

@@ -76,6 +76,17 @@ class WorkoutService {
     final m = jsonDecode(r.body) as Map<String, dynamic>;
     final row = WorkoutRow.fromJson(m);
     final report = m['session_report'] as String?;
+    final p = await SharedPreferences.getInstance();
+    final raw = p.getString(_workoutsCacheKey);
+    final list = <dynamic>[];
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        list.addAll(jsonDecode(raw) as List<dynamic>);
+      } catch (_) {}
+    }
+    list.removeWhere((e) => e is Map && e['id'] == row.id);
+    list.insert(0, m);
+    await _saveCachedWorkouts(list.take(50).toList());
     return WorkoutSavedResult(row: row, sessionReport: report);
   }
 

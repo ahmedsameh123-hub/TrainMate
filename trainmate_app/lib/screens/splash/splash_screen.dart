@@ -84,7 +84,16 @@ class _SplashScreenState extends State<SplashScreen>
         Navigator.pushReplacementNamed(context, '/login');
         return;
       }
-      Navigator.pushReplacementNamed(context, '/login');
+      final cached = await _user.getCachedMe();
+      if (!mounted) return;
+      if (cached != null) {
+        Navigator.pushReplacementNamed(
+          context,
+          cached.needsOnboarding ? '/onboarding' : '/home',
+        );
+        return;
+      }
+      Navigator.pushReplacementNamed(context, '/home');
     }
   }
 

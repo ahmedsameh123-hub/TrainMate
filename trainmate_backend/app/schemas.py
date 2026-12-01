@@ -2,16 +2,18 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
+_BASE64_MAX = 8_000_000  # ~6 MB decoded image upper bound in JSON
+
 
 class UserRegister(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=6)
-    name: str | None = None
+    password: str = Field(min_length=6, max_length=128)
+    name: str | None = Field(None, max_length=255)
 
 
 class UserLogin(BaseModel):
-    email: str = Field(min_length=3, max_length=320)
-    password: str
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
 
 
 class ForgotPasswordRequest(BaseModel):
@@ -76,7 +78,7 @@ class ProfileUpdate(BaseModel):
     sex: str | None = Field(None, max_length=32)
     height_cm: float | None = Field(None, ge=50, le=250)
     weight_kg: float | None = Field(None, ge=10, le=400)
-    profile_image_base64: str | None = None
+    profile_image_base64: str | None = Field(None, max_length=_BASE64_MAX)
 
 
 class ProfileOut(BaseModel):
@@ -92,8 +94,8 @@ class ProfileOut(BaseModel):
 class PlanUpdate(BaseModel):
     category: str | None = Field(None, min_length=2, max_length=64)
     duration_weeks: int | None = Field(None, ge=4, le=12)
-    before_photo_base64: str | None = None
-    after_photo_base64: str | None = None
+    before_photo_base64: str | None = Field(None, max_length=_BASE64_MAX)
+    after_photo_base64: str | None = Field(None, max_length=_BASE64_MAX)
     onboarding_completed: bool | None = None
 
 
@@ -115,8 +117,8 @@ class WorkoutPlanCreate(BaseModel):
     template_category: str | None = Field(default=None, alias="templateCategory")
     exercises: list[str] = Field(default_factory=list)
     duration_weeks: int = Field(default=8, ge=4, le=12, alias="durationWeeks")
-    before_photo_base64: str | None = Field(default=None, alias="beforePhotoBase64")
-    after_photo_base64: str | None = Field(default=None, alias="afterPhotoBase64")
+    before_photo_base64: str | None = Field(default=None, alias="beforePhotoBase64", max_length=_BASE64_MAX)
+    after_photo_base64: str | None = Field(default=None, alias="afterPhotoBase64", max_length=_BASE64_MAX)
     target_sessions: int | None = Field(default=None, ge=1, le=200, alias="targetSessions")
     activate: bool | None = True
     onboarding_completed: bool | None = Field(default=None, alias="onboardingCompleted")
@@ -129,8 +131,8 @@ class WorkoutPlanUpdate(BaseModel):
     template_category: str | None = Field(default=None, alias="templateCategory")
     exercises: list[str] | None = None
     duration_weeks: int | None = Field(default=None, ge=4, le=12, alias="durationWeeks")
-    before_photo_base64: str | None = Field(default=None, alias="beforePhotoBase64")
-    after_photo_base64: str | None = Field(default=None, alias="afterPhotoBase64")
+    before_photo_base64: str | None = Field(default=None, alias="beforePhotoBase64", max_length=_BASE64_MAX)
+    after_photo_base64: str | None = Field(default=None, alias="afterPhotoBase64", max_length=_BASE64_MAX)
     target_sessions: int | None = Field(default=None, ge=1, le=200, alias="targetSessions")
     onboarding_completed: bool | None = Field(default=None, alias="onboardingCompleted")
 
@@ -158,7 +160,7 @@ class WorkoutPlanOut(BaseModel):
 class PlanCompleteRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
-    after_photo_base64: str = Field(alias="afterPhotoBase64")
+    after_photo_base64: str = Field(alias="afterPhotoBase64", max_length=_BASE64_MAX)
     language_code: str = Field(default="en", alias="languageCode")
 
 
@@ -201,10 +203,10 @@ class ChatRequest(BaseModel):
 
     messages: list[ChatMessage] = Field(default_factory=list)
     message: str | None = None
-    image_base64: str | None = Field(default=None, alias="imageBase64")
-    assistant_tone: str | None = None
+    image_base64: str | None = Field(default=None, alias="imageBase64", max_length=_BASE64_MAX)
+    assistant_tone: str | None = Field(None, max_length=64)
     prefer_short_reply: bool | None = None
-    cross_chat_summary: str | None = Field(default=None, alias="crossChatSummary")
+    cross_chat_summary: str | None = Field(default=None, alias="crossChatSummary", max_length=4000)
 
 
 class ChatResponse(BaseModel):

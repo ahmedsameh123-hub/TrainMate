@@ -359,7 +359,7 @@ int totalRepsForLabel(RepCounterState s, String label) {
     return s.bicepCurls;
   }
   if (k.contains('shoulder')) return s.shoulderPresses;
-  return s.pushUps + s.squats + s.bicepCurls + s.shoulderPresses;
+  return 0;
 }
 
 /// Localized live form-fault line for the current rep (empty when form is good).

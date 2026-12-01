@@ -21,6 +21,7 @@ class BackendUrlService extends ChangeNotifier {
   String? _resolvedUrl;
   String? _manualUrl;
   bool _discovering = false;
+  Future<String?>? _discoverFuture;
 
   bool get isDiscovering => _discovering;
   String? get resolvedUrl => _resolvedUrl;
@@ -58,10 +59,23 @@ class BackendUrlService extends ChangeNotifier {
 
   /// Parallel scan of likely URLs (saved, manual, compile-time, subnet, emulator).
   Future<String?> discover({Duration maxWait = const Duration(seconds: 18)}) async {
-    if (_discovering) return _resolvedUrl;
+    if (_discovering && _discoverFuture != null) {
+      return _discoverFuture;
+    }
     _discovering = true;
     notifyListeners();
 
+    _discoverFuture = _runDiscover(maxWait);
+    try {
+      return await _discoverFuture;
+    } finally {
+      _discovering = false;
+      _discoverFuture = null;
+      notifyListeners();
+    }
+  }
+
+  Future<String?> _runDiscover(Duration maxWait) async {
     try {
       final candidates = await _allCandidates();
       final deadline = DateTime.now().add(maxWait);
@@ -90,9 +104,8 @@ class BackendUrlService extends ChangeNotifier {
         }
       }
       return null;
-    } finally {
-      _discovering = false;
-      notifyListeners();
+    } catch (_) {
+      return null;
     }
   }
 

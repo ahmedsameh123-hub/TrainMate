@@ -13,13 +13,18 @@ logger = logging.getLogger(__name__)
 
 def _log_code_no_delivery(kind: str, to_addr: str, code: str) -> None:
     """Loud log when neither Resend nor SMTP is configured."""
+    code_line = (
+        f"  CODE: {code}\n"
+        if settings.expose_verification_codes
+        else "  CODE: (hidden — set EXPOSE_VERIFICATION_CODES=true for local dev)\n"
+    )
     logger.warning(
         "\n"
         + "=" * 62
         + "\n"
         + f"  TrainMate: no email delivery (inbox will NOT receive mail).\n"
         + f"  {kind} → {to_addr}\n"
-        + f"  CODE: {code}\n"
+        + code_line
         + "  Fix: set RESEND_API_KEY or SMTP_* in .env — see .env.example.\n"
         + "=" * 62
     )

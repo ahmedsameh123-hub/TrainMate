@@ -26,14 +26,16 @@ class SessionHydrationService {
       },
       attempts: 2,
     );
-    await Future.wait<void>([
-      _retry(
+    try {
+      await _retry(
         () => _workouts.listWorkouts(limit: 40).timeout(
           const Duration(seconds: 10),
         ),
         attempts: 2,
-      ),
-      _retry(
+      );
+    } catch (_) {}
+    try {
+      await _retry(
         () => _chatbot.progressFeedback(
           userId: me?.id,
           languageCode: languageCode,
@@ -41,8 +43,8 @@ class SessionHydrationService {
           const Duration(seconds: 10),
         ),
         attempts: 2,
-      ),
-    ]);
+      );
+    } catch (_) {}
   }
 
   Future<T> _retry<T>(

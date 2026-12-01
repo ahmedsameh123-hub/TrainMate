@@ -62,7 +62,10 @@ class AuthService {
     );
     if (r.statusCode == 200) {
       final m = jsonDecode(r.body) as Map<String, dynamic>;
-      final token = m['access_token'] as String;
+      final token = m['access_token'] as String?;
+      if (token == null || token.isEmpty) {
+        throw ApiException(r.statusCode, 'Login response missing access token');
+      }
       await TokenStorage.saveToken(token);
       return;
     }

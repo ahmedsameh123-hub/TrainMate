@@ -1,6 +1,5 @@
 import logging
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -94,15 +93,20 @@ async def lifespan(app: FastAPI):
             "Email delivery not configured — verification/reset codes will NOT reach the inbox. "
             "Set RESEND_API_KEY or SMTP_* in .env. See .env.example."
         )
+    if settings.uses_dev_jwt_secret:
+        _log.warning(
+            "JWT_SECRET_KEY is still the default dev value — set a strong secret in .env for production."
+        )
     yield
 
 
 app = FastAPI(title="TrainMate API", version="1.0.0", lifespan=lifespan)
 
+_cors_origins = settings.cors_origin_list
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_cors_origins,
+    allow_credentials="*" not in _cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -118,24 +122,8 @@ app.include_router(body_progress.router, prefix="/api")
 
 @app.get("/api/health")
 def health():
-    pp_root = Path(__file__).resolve().parents[2]
-    ai_models = pp_root / "ai" / "models"
-    body_analyzer = pp_root / "ai" / "body_progress_analyzer.py"
     return {
         "status": "ok",
         "api_version": API_VERSION,
         "build": BUILD_ID,
-        "groq_configured": bool(settings.groq_api_key),
-        "smtp_configured": settings.smtp_ready,
-        "resend_configured": settings.resend_ready,
-        "email_delivery_configured": settings.email_delivery_ready,
-        "email_delivery": (
-            "resend"
-            if settings.resend_ready
-            else ("smtp" if settings.smtp_ready else "console_only")
-        ),
-        "expose_verification_codes": settings.expose_verification_codes,
-        "ml_models_present": ai_models.is_dir()
-        and (ai_models / "final_forthesis_bidirectionallstm_and_encoders_exercise_classifier_model.h5").is_file(),
-        "body_analyzer_present": body_analyzer.is_file(),
     }

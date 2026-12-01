@@ -64,7 +64,6 @@ def _load_keras():
 
 class MlStatusOut(BaseModel):
     available: bool
-    models_dir: str
 
 
 class MlClassifyIn(BaseModel):
@@ -77,8 +76,7 @@ class MlClassifyOut(BaseModel):
 
 @router.get("/status", response_model=MlStatusOut)
 def ml_status():
-    d = _models_dir()
-    return MlStatusOut(available=_files_present(), models_dir=str(d))
+    return MlStatusOut(available=_files_present())
 
 
 @router.post("/classify", response_model=MlClassifyOut)
@@ -99,31 +97,34 @@ def classify(body: MlClassifyIn, user: User = Depends(get_current_user)):
     try:
         _load_keras()
         import numpy as np
-    except RuntimeError as e:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e)) from e
-    except ImportError as e:
+    except RuntimeError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="ML extras not installed. Run: pip install -r requirements-ml.txt",
-        ) from e
+            detail="ML service is not available on the server.",
+        ) from None
+    except ImportError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="ML extras not installed on the server.",
+        ) from None
 
     arr = np.asarray(w, dtype=np.float32).reshape(1, -1)
     try:
         X = _scaler.transform(arr)
-    except Exception as e:
+    except Exception:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Scaler failed: {e!s}",
-        ) from e
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid pose feature window for classification.",
+        ) from None
 
     X3 = X.reshape(1, _WINDOW, _N_FRAME)
     try:
         logits = _model.predict(X3, verbose=0)
-    except Exception as e:
+    except Exception:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Model inference failed: {e!s}",
-        ) from e
+            detail="Model inference failed.",
+        ) from None
 
     idx = int(np.argmax(logits[0]))
     label = str(_enc.classes_[idx])

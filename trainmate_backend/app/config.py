@@ -1,12 +1,16 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+_DEV_JWT_SECRET = "dev-change-me"
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    jwt_secret_key: str = "dev-change-me"
+    jwt_secret_key: str = _DEV_JWT_SECRET
     jwt_algorithm: str = "HS256"
-    access_token_expire_minutes: int = 60 * 24 * 7
+    access_token_expire_minutes: int = 60 * 24
+    # Comma-separated origins for browser clients; mobile apps ignore CORS.
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
     database_url: str = "sqlite:///./trainmate.db"
 
@@ -54,10 +58,20 @@ class Settings(BaseSettings):
     def email_delivery_ready(self) -> bool:
         return self.resend_ready or self.smtp_ready
 
-    # When True (default), signup may return verification_code in JSON for local dev without inbox.
-    # Password reset codes are never returned in HTTP responses (email only).
-    # Set EXPOSE_VERIFICATION_CODES=false on production servers that rely only on real email.
-    expose_verification_codes: bool = True
+    # When True, signup/resend may return verification_code in JSON for local dev without inbox.
+    # Set EXPOSE_VERIFICATION_CODES=true in .env for local development only.
+    expose_verification_codes: bool = False
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        raw = (self.cors_origins or "").strip()
+        if not raw or raw == "*":
+            return ["*"]
+        return [o.strip() for o in raw.split(",") if o.strip()]
+
+    @property
+    def uses_dev_jwt_secret(self) -> bool:
+        return self.jwt_secret_key == _DEV_JWT_SECRET
 
 
 settings = Settings()
